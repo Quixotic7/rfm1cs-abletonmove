@@ -915,6 +915,20 @@ static int smp_knob(rfm_move_t *m, const mr_event_t *ev)
     }
     return 1;
 }
+/* (2026-11-27, the musician's review hf_sampler_3, the owner's "put the Sampler on the Back held shortcut layer") Back
+ * held + Sample opens the app without touching its Source (Track + Sample sets it), in every layout and view: the FM-1
+ * layout (where Sample alone is the FM-1's SEL), the Kit and Looper views (where Sample alone arms a pad recording,
+ * hf_cross_3). Back's click does not come; Sample's release is the app's */
+int rfmv_smp_back_open(rfm_move_t *m)
+{
+    rfm_move_smp_t *p = S(m);
+    if (!rfmv_smp_cap(m) || m->seq.projects || rfmv_smp_shown(m))
+        return 0;
+    m->back_used = 1;
+    p->sdown = 1;
+    app_open(m, -1);
+    return 1;
+}
 int rfmv_smp_input(rfm_move_t *m, const mr_event_t *ev)
 {
     rfm_move_smp_t *p = S(m);

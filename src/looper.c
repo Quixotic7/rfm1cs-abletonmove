@@ -470,7 +470,7 @@ static void live_reset(rfm_move_t *m)                   /* what was asked or hel
     for (l = 0; l < LANES; l++)
         t->ask[l] = -1;
     memset(t->rs, 0, sizeof t->rs);
-    t->st_ok = 0, t->copy_src = -1, t->tap_slot = -1, t->kpop = -1, t->lvl = 0, t->pend = 0;
+    t->st_ok = 0, t->copy_src = -1, t->tap_slot = -1, t->kpop = -1, t->lvl = 0, t->pend = 0, t->sarm = 0;
     t->und = 0, t->und_rec = 0;
     if (t->br)
         rfmv_kit_lbr_close(m);
@@ -555,7 +555,7 @@ void rfmv_loop_close(rfm_move_t *m, int restore)
     rfm_move_loop_t *t = LP(m);
     if (!t->on)
         return;
-    t->on = 0, t->kpop = -1, t->copy_src = -1, t->down = 0, t->pend = 0, t->st_down = 0, t->lvl = 0;
+    t->on = 0, t->kpop = -1, t->copy_src = -1, t->down = 0, t->pend = 0, t->sarm = 0, t->st_down = 0, t->lvl = 0;
     if (t->br)                                          /* (round 2: the browser closed with the view) */
         rfmv_kit_lbr_close(m), t->br = 0;
     if (restore && t->prev_ok) {
@@ -871,6 +871,16 @@ static void pad_down(rfm_move_t *m, int p)
     t->msg_ms = 0;
     if (t->br) {                                        /* (round 2) the browser open: a pad chooses where it loads */
         choose(m, s, 0), touched(m);
+        return;
+    }
+    if (t->sarm && !(q->mods & (SEQ_M_COPY | SEQ_M_DELETE | SEQ_M_SHIFT))) {   /* (hf_cross_3, Move's order) Sample
+                                                         * armed, then a pad: it records into that slot, full or not
+                                                         * (Undo: what it had) */
+        t->sarm = 0;
+        if (!rec_state(m, s))
+            rec_start(m, s);
+        else
+            slot_tap(m, s, 0);
         return;
     }
     if (q->mods & SEQ_M_COPY) {                         /* Copy held: the source, then each slot a target */
@@ -1259,7 +1269,7 @@ static void turn(rfm_move_t *m, int d)
 int rfmv_loop_back_has(const rfm_move_t *m)
 {
     const rfm_move_loop_t *t = &m->loop;
-    return rfmv_loop_active(m) && (t->br || kpop_up(m) || msg_up(m) || (t->turned && now(m) - t->turn_ms < RFM_MOVE_POPUP_MS));
+    return rfmv_loop_active(m) && (t->br || t->sarm || kpop_up(m) || msg_up(m) || (t->turned && now(m) - t->turn_ms < RFM_MOVE_POPUP_MS));
 }
 int rfmv_loop_back(rfm_move_t *m)
 {
@@ -1273,7 +1283,7 @@ int rfmv_loop_back(rfm_move_t *m)
         touched(m);
         return 1;
     }
-    t->kpop = -1, t->msg_ms = 0, t->turned = 0;
+    t->kpop = -1, t->msg_ms = 0, t->turned = 0, t->sarm = 0;
     touched(m);
     return 1;
 }
@@ -1406,7 +1416,7 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
                 return 1;
             }
             if (r >= 0) {                               /* Sample: a recording ends at the bar (armed: it goes) */
-                t->sdown = 1;
+                t->sdown = 1, t->sarm = 0;
                 if (rec_state(m, r) == RFM_MOVE_LOOP_RS_ARMED)
                     rec_cancel(m, r), msg(m, "Cancelled", NULL);
                 else if (rec_state(m, r) == RFM_MOVE_LOOP_RS_RECORDING)
@@ -1414,7 +1424,13 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
                 touched(m);
                 return 1;
             }
-            return 0;
+            if (!rfmv_loop_shown(m))
+                return 0;
+            t->sdown = 1;                               /* (hf_cross_3, Move's order: Sample arms, a pad records;
+                                                         * Sample again: disarmed) */
+            t->sarm = (uint8_t)!t->sarm, t->msg_ms = 0, t->kpop = -1;
+            touched(m);
+            return 1;
         }
         if (i == MR_CC_UNDO && t->und && !(q->mods & SEQ_M_SHIFT)) {
             t->udown = 1;
@@ -1672,6 +1688,8 @@ void rfmv_loop_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t wv[13])
             v = RFMV_WHITE;                             /* (the chosen slot; playing or waiting: its state shows) */
         if (s == t->copy_src)
             v = blink(m, 400) ? sc(RFMV_WHITE, 160) : sc(RFMV_WHITE, 40);
+        if (t->sarm && !rec_state(m, s) && !blink(m, 600))
+            v = sc(RFMV_RED, has_loop(CSL(m, s)) ? 90 : 40);   /* (hf_cross_3: Sample armed: every slot pulses red) */
         c[L_PAD0 + pad_of(s)] = v;
     }
     if (!(q->mods & (SEQ_M_SHIFT | SEQ_M_COPY))) {
@@ -1718,7 +1736,7 @@ void rfmv_loop_leds_w(const rfm_move_t *m, uint8_t w[RFM_MOVE_NLEDS][3])
         return;
     {
         const int r = rec_any(m);
-        if (r >= 0 && rec_state(m, r) == RFM_MOVE_LOOP_RS_ARMED)
+        if ((r >= 0 && rec_state(m, r) == RFM_MOVE_LOOP_RS_ARMED) || (r < 0 && m->loop.sarm))
             c = blink(m, 500) ? RFMV_RED : sc(RFMV_RED, 30);
         else if (r >= 0)
             c = RFMV_RED;
@@ -2320,6 +2338,15 @@ int rfmv_loop_screen(const rfm_move_t *m, mr_canvas_t *cv)
         rec_screen(m, cv, r);
         return 1;
     }
+    if (t->sarm) {                                      /* (hf_cross_3) Sample armed: the dot, the grid waiting for a
+                                                         * pad (every cell dashed) */
+        int s;
+        if (blink(m, 500))
+            ic2(cv, I_DOT, 53, 2, 1);
+        for (s = 0; s < NSLOT; s++)
+            v2_dashO(cv, 4 + scene_of(s) * 15, 30 + lane_of(s) * 8, 13, 6);
+        return 1;
+    }
     switch (t->page % PG_N) {
     case PG_LOOPS: lanes_page(m, cv); break;
     case PG_LOOP:
@@ -2356,7 +2383,7 @@ int rfmv_loop_timed(const rfm_move_t *m)
         return 1;
     if (!rfmv_loop_active(m))
         return 0;
-    if (t->br || msg_up(m) || pg_off(m) || (t->turned && now(m) - t->turn_ms < RFM_MOVE_POPUP_MS) || cin_beat(m) >= 0 ||
+    if (t->br || t->sarm || msg_up(m) || pg_off(m) || (t->turned && now(m) - t->turn_ms < RFM_MOVE_POPUP_MS) || cin_beat(m) >= 0 ||
         (t->kpop >= 0 && now(m) - t->kpop_ms < RFM_MOVE_POPUP_MS + 100) || rec_any(m) >= 0 || t->copy_src >= 0)
         return 1;
     for (l = 0; l < LANES; l++)

@@ -1686,6 +1686,12 @@ typedef struct {                                        /* (kit.c) */
     uint32_t pend_take;                                 /* the sampler's To Kit: a take waits for its pad (0 none) */
     uint8_t rec_pad;                                    /* a pad recorded into: pad + 1 (0 none) */
     uint8_t rec_held;                                   /* .. its pad is still held */
+    /* (2026-11-27, the musician's review hf_cross_3: Move's own order) Sample armed, then a pad records into it: a
+     * tap latches the take (it ends at the next pad press or Sample), a hold ends it at the release */
+    uint8_t sarm;                                       /* Sample pressed alone: armed, waiting for a pad */
+    uint8_t rec_tap;                                    /* the take came from the armed pad (its release may latch) */
+    uint8_t rec_latch;                                  /* .. latched: running until a pad or Sample */
+    uint32_t rec_pms;                                   /* .. its pad's press */
     uint8_t sdown;                                      /* Sample's press was the kit's (its release) */
     uint8_t udown, ud_down;                             /* Undo's, Up / Down's presses were the kit's */
     /* the steps */
@@ -1853,6 +1859,8 @@ typedef struct {                                        /* (RAM, looper.c) */
     /* (2026-11-27, the musician's review hf_looper_5: session view's rules) a stopped loop's press launches at its
      * release (quantized from the press), unless the hold was used meanwhile (the volume knob, Sample, a slide) */
     uint32_t pend;                                      /* the pads whose release launches their loop */
+    uint8_t sarm;                                       /* (hf_cross_3) Sample pressed alone: armed, the next slot pad
+                                                         * records into its slot (full or not) */
     uint16_t st_down;                                   /* step keys down */
     int8_t ask[RFM_MOVE_LOOP_LANES];                    /* a launch asked, not in the host's status yet: a scene, 8 a
                                                          * stop, -1 none */

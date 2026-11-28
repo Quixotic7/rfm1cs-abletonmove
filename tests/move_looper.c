@@ -1097,6 +1097,52 @@ static void t_b2_session(void)
     CHECK(!loop_acts() && M.loop.cur == 2);
 }
 
+/* hf_cross_3: Sample armed, then a slot's pad records into it (a loop there too: record over, Undo); hf_sampler_3: Back
+ * held + Sample opens the sampler, its Source untouched (the FM-1 layout, the Looper view) */
+static void t_b2_sample(void)
+{
+    uint8_t w[RFM_MOVE_NLEDS][3];
+    const rfm_move_act_t *a;
+    int i, red = 0;
+    looper_view();
+    loop_in(3, 2);
+    M.loop.page = 0;
+    rest(), clear();
+    press(MR_CC_SAMPLE);
+    CHECK(M.loop.sarm && !loop_acts() && !M.smp.open);
+    for (i = 0; i < 12; i++, adv_ms(60)) {              /* (the slots pulse red) */
+        leds(w);
+        red |= w[L_PAD0 + sp(2, 6)][0] && !w[L_PAD0 + sp(2, 6)][1];
+    }
+    CHECK(red);
+    screen();
+    dump("b2_sarm");
+    CHECK(lit_n(0, 28, 128, 64) > 100);
+    tap(0, 3);                                          /* (a full slot: recorded over) */
+    a = last(RFM_MOVE_ACT_LOOP_REC);
+    CHECK(a && a->param == RFM_MOVE_LOOP_R_START && a->index == 3 && !M.loop.sarm && !count(RFM_MOVE_ACT_LOOP_LAUNCH));
+    press(MR_CC_SAMPLE);                                /* (Sample: armed recording cancelled, as before) */
+    CHECK(last(RFM_MOVE_ACT_LOOP_REC)->param == RFM_MOVE_LOOP_R_CANCEL && !M.loop.sarm);
+    press(MR_CC_SAMPLE), press(MR_CC_SAMPLE);           /* (armed, disarmed) */
+    CHECK(!M.loop.sarm);
+    press(MR_CC_SAMPLE), press(MR_CC_BACK);             /* (Back disarms) */
+    CHECK(!M.loop.sarm);
+    /* Back held + Sample: the app, its Source as it was */
+    M.s.smp[RFM_MOVE_SMP_SOURCE] = RFM_MOVE_SMP_SRC_INPUT;
+    rest(), clear();
+    button(MR_CC_BACK, 1), press(MR_CC_SAMPLE), button(MR_CC_BACK, 0);
+    CHECK(M.smp.open && M.s.smp[RFM_MOVE_SMP_SOURCE] == RFM_MOVE_SMP_SRC_INPUT && !M.loop.sarm && M.loop.on);
+    press(MR_CC_BACK);
+    /* the FM-1 layout: Sample alone is the FM-1's SEL; Back held + Sample the app */
+    fresh_caps(LCAPS);
+    M.s.smp[RFM_MOVE_SMP_SOURCE] = RFM_MOVE_SMP_SRC_INPUT;
+    CHECK(M.s.mode == RFM_MOVE_MODE_FM1);
+    clear(), press(MR_CC_SAMPLE);
+    CHECK(!M.smp.open);
+    button(MR_CC_BACK, 1), press(MR_CC_SAMPLE), button(MR_CC_BACK, 0);
+    CHECK(M.smp.open && M.s.smp[RFM_MOVE_SMP_SOURCE] == RFM_MOVE_SMP_SRC_INPUT && M.s.mode == RFM_MOVE_MODE_FM1);
+}
+
 int main(void)
 {
     t_cap();
@@ -1111,5 +1157,6 @@ int main(void)
     t_steploop();
     t_b2_colours();
     t_b2_session();
+    t_b2_sample();
     return check_done("move_looper");
 }

@@ -2291,6 +2291,9 @@ static void input(rfm_move_t *m, const mr_event_t *ev, uint32_t now_ms)
     if (m->track_held && ev->value && ev->type != MR_EV_TOUCH && ev->type != MR_EV_PAD_PRESSURE &&
         m->menu_what == MENU_NONE)
         m->tbtn_used = m->track_held;                   /* (anything pressed with a Track held: its release no tap) */
+    if (ev->type == MR_EV_BUTTON && ev->index == MR_CC_SAMPLE && ev->value && m->back_down && rfmv_smp_back_open(m))
+        return;                                         /* (2026-11-27, hf_sampler_3) Back held + Sample: the sampler,
+                                                         * its Source as it was (every layout and view) */
     if (rfmv_kit_input(m, ev))                          /* (stage 3a) the Kit view: its pads, steps, knobs, jog (a pad
                                                          * held + Sample records into it) */
         return;

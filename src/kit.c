@@ -841,6 +841,7 @@ void rfmv_kit_close(rfm_move_t *m, int restore)
     live_off(m);
     preview_stop(m);
     steps_off(m);
+    t->sarm = 0;
     slice_leave(m), merge_off(m);
     browse_keep(m);                                     /* (round C: the view left from Files: the sound kept) */
     t->on = 0, t->tools = 0, t->kpop = -1, t->pend_take = 0;
@@ -2147,6 +2148,9 @@ static void chop_down(rfm_move_t *m, int p, int rp, int vel)
     if (q->rec && q->recn[first < 0 ? p : first].on && q->recn[first < 0 ? p : first].note == n)
         chop_locks(m, k, q->recn[first < 0 ? p : first].clip, q->recn[first < 0 ? p : first].step, a, b);
 }
+static int rec_running(const rfm_move_t *m);
+static void rec_into(rfm_move_t *m, int k, int tap);
+static void rec_latch_end(rfm_move_t *m);
 static void pad_down(rfm_move_t *m, int p, int vel)
 {
     rfm_move_kit_t *t = K(m);
@@ -2167,6 +2171,15 @@ static void pad_down(rfm_move_t *m, int p, int vel)
             t->sl_cur = (uint8_t)kp;
             slice_play(m, kp);
         }
+        return;
+    }
+    if (t->rec_latch && rec_running(m)) {               /* (hf_cross_3) a latched take: any pad ends it (Move's) */
+        rec_latch_end(m);
+        return;
+    }
+    if (kp >= 0 && t->sarm && rfmv_smp_cap(m) && !rec_running(m) &&
+        !(q->mods & (SEQ_M_SHIFT | SEQ_M_COPY | SEQ_M_DELETE | SEQ_M_MUTE))) {
+        rec_into(m, kp, 1);                             /* (hf_cross_3) Sample armed, then a pad: into that pad */
         return;
     }
     if (kp >= 0 && t->pend_take) {                      /* (the sampler's To Kit) the take onto this pad */
@@ -2261,14 +2274,44 @@ static void pad_up(rfm_move_t *m, int p)
             rfmv_emit_midi_t(m, t->live[p].track + 1, 0x80 | t->live[p].ch, t->live[p].note, 0);
         rfmv_seq_pad_off(m, p, t->live[p].note);
     }
-    if (t->rec_held && kit_of(p) == t->rec_pad - 1) {   /* the pad recorded into let go: the take ends (armed: it
+    if (t->rec_held && kit_of(p) == t->rec_pad - 1 && t->rec_tap && now(m) - t->rec_pms < RFM_MOVE_SEQ_HOLD_MS) {
+        t->rec_held = 0, t->rec_latch = 1;              /* (hf_cross_3, Move's: the armed pad tapped: it records on
+                                                         * until a pad or Sample) */
+    } else if (t->rec_held && kit_of(p) == t->rec_pad - 1) {   /* the pad recorded into let go: the take ends (armed: it
                                                          * is dropped, nothing comes for the pad) */
-        t->rec_held = 0;
+        t->rec_held = 0, t->rec_tap = 0;
         act(m, RFM_MOVE_ACT_KIT_REC, t->rec_pad - 1, 0, 0, m->s.smp[RFM_MOVE_SMP_MODE], 0, 0, 0, NULL);
         if (m->smp.st.state == RFM_MOVE_SMP_ST_ARMED)
             t->rec_pad = 0;
     }
     t->live[p].pad = -1;
+}
+/* a take recorded into kit pad k (a pad held + Sample; hf_cross_3: Sample armed, then the pad: tap 1) */
+static void rec_into(rfm_move_t *m, int k, int tap)
+{
+    rfm_move_kit_t *t = K(m);
+    rfm_move_act_t a;
+    choose(m, k);
+    t->rec_pad = (uint8_t)(k + 1), t->rec_held = 1, t->rsrc_acc = 0;
+    t->sarm = 0, t->rec_tap = (uint8_t)tap, t->rec_latch = 0, t->rec_pms = now(m);
+    memset(&a, 0, sizeof a);                            /* (round A: param, the Trim silence) */
+    a.frame = m->seq.frame;
+    a.kind = RFM_MOVE_ACT_KIT_REC, a.index = (uint8_t)k, a.down = 1, a.value = m->s.smp[RFM_MOVE_SMP_MODE];
+    a.param = (uint8_t)(t->trim ? 1 : 0);
+    a.vel = (uint8_t)(t->rec_src + 1);                  /* (hf_kit_3: the kit's own source) */
+    if (m->fn)
+        m->fn(m->ctx, &a);
+    touched(m);
+}
+/* (hf_cross_3) a latched take (Sample armed, a pad tapped) ends: a pad pressed or Sample */
+static void rec_latch_end(rfm_move_t *m)
+{
+    rfm_move_kit_t *t = K(m);
+    t->rec_latch = 0, t->rec_tap = 0;
+    act(m, RFM_MOVE_ACT_KIT_REC, t->rec_pad - 1, 0, 0, m->s.smp[RFM_MOVE_SMP_MODE], 0, 0, 0, NULL);
+    if (m->smp.st.state == RFM_MOVE_SMP_ST_ARMED)
+        t->rec_pad = 0;
+    touched(m);
 }
 static int held_kit_pad(const rfm_move_t *m)           /* a left-half pad held (the latest), -1 */
 {
@@ -2929,7 +2972,7 @@ int rfmv_kit_back_has(const rfm_move_t *m)
 {
     const rfm_move_kit_t *t = &m->kit;
     return rfmv_kit_shown(m) && (t->tools || t->fact || t->pend_take || t->kpop >= 0 || merge_up(m) || t->sl_on ||
-                                 t->tab != 0);
+                                 t->tab != 0 || t->sarm);
 }
 int rfmv_kit_back(rfm_move_t *m)
 {
@@ -2938,7 +2981,9 @@ int rfmv_kit_back(rfm_move_t *m)
         return 0;
     touched(m);
     t->msg_ms = 0, t->kpop = -1;
-    if (merge_up(m))                                    /* (3c) the Copy menu, the slices: closed, nothing done */
+    if (t->sarm)                                        /* (hf_cross_3) Sample armed: disarmed */
+        t->sarm = 0;
+    else if (merge_up(m))                               /* (3c) the Copy menu, the slices: closed, nothing done */
         merge_off(m), t->mg_held = 2;                   /* (until Copy is let go) */
     else if (t->sl_on)
         slice_leave(m);
@@ -3790,22 +3835,22 @@ int rfmv_kit_input(rfm_move_t *m, const mr_event_t *ev)
         }
         if (i == MR_CC_SAMPLE && !rfmv_smp_shown(m)) { /* a pad held + Sample: it records into that pad */
             const int k = held_kit_pad(m);
+            if (rfmv_smp_cap(m) && t->rec_latch && rec_running(m)) {   /* (hf_cross_3) a latched take: Sample ends it */
+                t->sdown = 1;
+                rec_latch_end(m);
+                return 1;
+            }
+            if (k < 0 && rfmv_smp_cap(m) && !rec_running(m) && rfmv_kit_shown(m)) {
+                t->sdown = 1;                           /* (hf_cross_3, Move's order) Sample alone: armed (again:
+                                                         * disarmed); the next kit pad records into itself */
+                t->sarm = (uint8_t)!t->sarm, t->msg_ms = 0, t->kpop = -1;
+                touched(m);
+                return 1;
+            }
             if (k < 0 || !rfmv_smp_cap(m) || rec_running(m))
                 return 0;
             t->sdown = 1;
-            choose(m, k);
-            t->rec_pad = (uint8_t)(k + 1), t->rec_held = 1, t->rsrc_acc = 0;
-            {                                           /* (round A: param, the Trim silence) */
-                rfm_move_act_t a;
-                memset(&a, 0, sizeof a);
-                a.frame = m->seq.frame;
-                a.kind = RFM_MOVE_ACT_KIT_REC, a.index = (uint8_t)k, a.down = 1, a.value = m->s.smp[RFM_MOVE_SMP_MODE];
-                a.param = (uint8_t)(t->trim ? 1 : 0);
-                a.vel = (uint8_t)(t->rec_src + 1);      /* (hf_kit_3: the kit's own source) */
-                if (m->fn)
-                    m->fn(m->ctx, &a);
-            }
-            touched(m);
+            rec_into(m, k, 0);
             return 1;
         }
         if (i == MR_CC_UNDO && (und_ours(m) || undk_ours(m)) && !(q->mods & SEQ_M_SHIFT)) {   /* the pad emptied
@@ -4023,6 +4068,8 @@ void rfmv_kit_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t wv[13])
                 v = t->tab == 2 ? (blink_on(m) ? RFMV_WHITE : sc(RFMV_WHITE, 60)) : RFMV_WHITE;
             if (d->st == RFM_MOVE_KIT_LOADING && d->keep == 4)   /* (round C) Freezing: blinking */
                 v = (now(m) - t->frz_ms) % 300u < 150u ? RFMV_WHITE : sc(ROWC[i / 4], 60);
+            if (t->sarm && now(m) % 600u >= 300u)        /* (hf_cross_3) Sample armed: the pads pulse red */
+                v = sc(RFMV_RED, has_sound(d) ? 90 : 40);
             if (t->rec_pad == i + 1)
                 v = m->smp.st.state == RFM_MOVE_SMP_ST_ARMED && now(m) % 500u >= 250u ? sc(RFMV_RED, 40) : RFMV_RED;
             if (t->fact && rfmv_kit_shown(m))           /* (3b, board K) All To Pads: where the folder's sounds go */
@@ -4124,7 +4171,7 @@ void rfmv_kit_leds_w(const rfm_move_t *m, uint8_t w[RFM_MOVE_NLEDS][3])
     }
     if (!rfmv_smp_cap(m) || m->smp.open)
         return;
-    if (t->rec_pad && m->smp.st.state == RFM_MOVE_SMP_ST_ARMED)
+    if ((t->rec_pad && m->smp.st.state == RFM_MOVE_SMP_ST_ARMED) || (t->sarm && !t->rec_pad))
         c = now(m) % 500u < 250u ? RFMV_RED : sc(RFMV_RED, 30);
     else if (t->rec_pad && m->smp.st.state != RFM_MOVE_SMP_ST_IDLE)
         c = RFMV_RED;
@@ -5112,6 +5159,16 @@ int rfmv_kit_screen(const rfm_move_t *m, mr_canvas_t *cv)
         rec_screen(m, cv);
         return 1;
     }
+    if (t->sarm) {                                      /* (hf_cross_3) Sample armed: the dot, the source big, the 16
+                                                         * pads waiting */
+        int i;
+        rec_sign(m, cv);
+        if (now(m) % 500u < 250u)
+            ic(cv, I_DOT, 2, 1, 1);
+        for (i = 0; i < 16; i++)
+            v2_dashO(cv, 34 + (i % 4) * 15, 52 - (i / 4) * 11, 13, 9);
+        return 1;
+    }
     if (msg_up(m)) {
         v2_msg(cv, t->msg, t->msg2);
         return 1;
@@ -5207,7 +5264,7 @@ int rfmv_kit_timed(const rfm_move_t *m)
     for (i = 0; i < 16; i++)                            /* (round B: a locked step blinks) */
         if (step_locks(m, t->cur, m->seq.page * RFM_MOVE_SEQ_PAGE + i) && step_has(m, t->cur, m->seq.page * RFM_MOVE_SEQ_PAGE + i))
             return 1;
-    if (t->land || t->sl_ask || msg_up(m) || rec_running(m) || t->pend_take || merge_up(m) || t->sl_on || t->tab == 2 || t->tool_note || to_kit(m) ||
+    if (t->land || t->sl_ask || msg_up(m) || rec_running(m) || t->sarm || t->pend_take || merge_up(m) || t->sl_on || t->tab == 2 || t->tool_note || to_kit(m) ||
         (t->tab == 0 && cur_page(m) == RFM_MOVE_KIT_PG_KIT && (m->seq.playing || m->seq.start_pending)) ||
         (t->tab == 0 && cur_page(m) == RFM_MOVE_KIT_PG_FILTER && t->lv_on) || br_off(m) || pg_off(m) ||
         (t->turned && now(m) - t->turn_ms < RFM_MOVE_POPUP_MS) || (t->kpop >= 0 && now(m) - t->kpop_ms < RFM_MOVE_POPUP_MS))

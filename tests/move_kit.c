@@ -856,9 +856,13 @@ static void t_rec(void)
     CHECK(!M.kit.rec_pad);
     st.state = RFM_MOVE_SMP_ST_IDLE;
     rfm_move_smp_status(&M, &st);
-    /* Sample alone: the sampler app as ever */
+    /* (hf_cross_3) Sample alone arms (Move's order), again: disarmed; (hf_sampler_3) Back held + Sample: the app */
     clear(), press(MR_CC_SAMPLE);
-    CHECK(M.smp.open && !count(RFM_MOVE_ACT_KIT_REC));
+    CHECK(M.kit.sarm && !M.smp.open && !count(RFM_MOVE_ACT_KIT_REC));
+    press(MR_CC_SAMPLE);
+    CHECK(!M.kit.sarm && !M.smp.open);
+    clear(), button(MR_CC_BACK, 1), press(MR_CC_SAMPLE), button(MR_CC_BACK, 0);
+    CHECK(M.smp.open && !count(RFM_MOVE_ACT_KIT_REC) && rfm_move_kit_shown(&M) == 0);
     /* the app over the kit: the jog the app's, the pads the kit's */
     jog(1);
     CHECK(M.kit.page == RFM_MOVE_KIT_PG_SAMPLE);
@@ -1469,7 +1473,7 @@ static void t_smp_kit(void)
     for (k = 0; k < 16; k++)
         if (HAS[k])
             snprintf(nm, sizeof nm, "S%d", k), sound(k, nm, 4800, NULL, 0);
-    press(MR_CC_SAMPLE), rest();
+    button(MR_CC_BACK, 1), press(MR_CC_SAMPLE), button(MR_CC_BACK, 0), rest();   /* (hf_sampler_3: Back + Sample) */
     CHECK(M.smp.open && rfmv_smp_shown(&M));
     rfm_move_smp_offer(&M, 1u << RFM_MOVE_SMP_SRC_MASTER | 1u << RFM_MOVE_SMP_SRC_KIT,
                        1u << RFM_MOVE_SMP_SOURCE | 1u << RFM_MOVE_SMP_MODE | 1u << RFM_MOVE_SMP_TO, 0x7,
@@ -3208,6 +3212,48 @@ static void t_owner_four(void)
     press(MR_CC_BACK), rest();
 }
 
+/* (2026-11-27, the musician's review hf_cross_3) Move's order: Sample arms (the pads pulse red, Sample blinks), then a
+ * pad records into itself: a tap latches the take (the next pad press or Sample ends it, the pad not played), a hold
+ * ends it at the release; Back disarms */
+static void t_sample_armed(void)
+{
+    const rfm_move_act_t *a;
+    rfm_move_smp_status_t st;
+    kit_view();
+    M.s.smp[RFM_MOVE_SMP_MODE] = RFM_MOVE_SMP_M_MANUAL;
+    clear(), press(MR_CC_SAMPLE);
+    CHECK(M.kit.sarm && !count(RFM_MOVE_ACT_KIT_REC));
+    hit(kp(5));                                         /* (a tap: the take starts, latched) */
+    CHECK((a = last(RFM_MOVE_ACT_KIT_REC)) && a->index == 5 && a->down == 1 && !M.kit.sarm && M.kit.rec_latch &&
+          count(RFM_MOVE_ACT_KIT_REC) == 1);
+    memset(&st, 0, sizeof st);
+    st.state = RFM_MOVE_SMP_ST_RECORDING;
+    rfm_move_smp_status(&M, &st);
+    clear(), hit(kp(9));                                /* (any pad: it ends, nothing played) */
+    CHECK((a = last(RFM_MOVE_ACT_KIT_REC)) && a->index == 5 && a->down == 0 && !count(RFM_MOVE_ACT_KIT_NOTE) && !M.kit.rec_latch);
+    st.state = RFM_MOVE_SMP_ST_IDLE, rfm_move_smp_status(&M, &st);
+    M.kit.rec_pad = 0;
+    /* Sample armed, a pad held past the hold: it ends at the release */
+    rest(), clear(), press(MR_CC_SAMPLE);
+    pad(kp(2), 100);
+    st.state = RFM_MOVE_SMP_ST_RECORDING, rfm_move_smp_status(&M, &st);
+    adv_ms(RFM_MOVE_SEQ_HOLD_MS + 100);
+    pad(kp(2), 0);
+    CHECK(count(RFM_MOVE_ACT_KIT_REC) == 2 && last(RFM_MOVE_ACT_KIT_REC)->down == 0 && !M.kit.rec_latch);
+    st.state = RFM_MOVE_SMP_ST_IDLE, rfm_move_smp_status(&M, &st);
+    M.kit.rec_pad = 0;
+    /* latched, Sample ends it */
+    rest(), clear(), press(MR_CC_SAMPLE), hit(kp(1));
+    st.state = RFM_MOVE_SMP_ST_RECORDING, rfm_move_smp_status(&M, &st);
+    press(MR_CC_SAMPLE);
+    CHECK(count(RFM_MOVE_ACT_KIT_REC) == 2 && last(RFM_MOVE_ACT_KIT_REC)->down == 0 && !M.smp.open);
+    st.state = RFM_MOVE_SMP_ST_IDLE, rfm_move_smp_status(&M, &st);
+    M.kit.rec_pad = 0;
+    /* armed, Back: disarmed, nothing recorded */
+    rest(), clear(), press(MR_CC_SAMPLE), back();
+    CHECK(!M.kit.sarm && !count(RFM_MOVE_ACT_KIT_REC));
+}
+
 int main(void)
 {
     t_encoding();
@@ -3269,6 +3315,7 @@ int main(void)
     t_chop_seq();
     t_project_v2();
     t_poly();
+    t_sample_armed();
     t_held_len_nudge();
     t_owner_four();
     return check_done("move_kit");
