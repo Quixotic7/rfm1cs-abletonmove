@@ -457,6 +457,7 @@ int rfmv_smp_shown(const rfm_move_t *m);                /* the app is on the scr
 int rfmv_smp_covered(const rfm_move_t *m);              /* .. but a held control or a newer popup under it shows */
 int rfmv_smp_input(rfm_move_t *m, const mr_event_t *ev);   /* 1 taken (Sample; the jog while it shows) */
 int rfmv_smp_back_open(rfm_move_t *m);               /* (hf_sampler_3) Back held + Sample: the app opens, 1 */
+int rfmv_smp_trim_up(const rfm_move_t *m);           /* (hf_steplooper_8) the sampler's Trim on the screen */
 int rfmv_smp_back(rfm_move_t *m);                       /* Back's click: 1 taken (a popup, the tab choice, the app) */
 void rfmv_smp_leds(const rfm_move_t *m, uint8_t w[RFM_MOVE_NLEDS][3]);   /* Sample's light */
 int rfmv_smp_screen(const rfm_move_t *m, mr_canvas_t *cv);   /* 1 drawn */

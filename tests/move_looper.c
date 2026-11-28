@@ -21,6 +21,7 @@
 #include "proj15.h"
 
 #define NFW ((int)(sizeof FWB / sizeof FWB[0]))
+enum { TI_NONE, TI_REC, TI_LOOP, TI_DUBON, TI_DUBOFF, TI_RPL, TI_STOP, TI_PLAY, TI_NEXT, TI_FULL, TI_BLOCK, TI_LONG };   /* (looper.c's) */
 #define LCAPS (RFM_MOVE_CAPS_ALL | RFM_MOVE_CAP_SAMPLER | RFM_MOVE_CAP_KIT | RFM_MOVE_CAP_LOOPER)
 
 static rfm_move_act_t A[4096];
@@ -1248,6 +1249,127 @@ static void t_b2_pads(void)
     CHECK(a && a->vel == RFM_MOVE_LOOP_SRC_PLAYED && a->slot == M.fw.active);
 }
 
+/* the step looper, batch 2: hf_steplooper_8 (it steps aside for the kit's slicing, States, the sampler's Trim),
+ * _10 (Replace: the playing loop's bars), _11 (a full lane: Full, Rec nothing; the target saved), _12 (another lane's
+ * Rec ends a recording: icons, its keys its colour), _14 (past 4 bars: all red), _15 (Dub blocked with Source Loops;
+ * Too Long on the keys and the screen) */
+static void t_b2_steploop(void)
+{
+    uint8_t w[RFM_MOVE_NLEDS][3];
+    static uint8_t part[RFM_MOVE_LOOP_BYTES];
+    const rfm_move_act_t *a;
+    int k, white, red;
+    fresh_caps(LCAPS);
+    rfmv_loop_to_set(&M, 1);
+    rest(), clear();
+    CHECK(rfmv_loop_to_steps(&M));
+    /* _8: steps aside */
+    M.fw.sl = 1;                                        /* (States open over slot 1) */
+    CHECKF(!rfmv_loop_to_steps(&M) || !rfmv_st_on(&M), "states %d", rfmv_st_on(&M));
+    M.fw.sl = 0;
+    M.smp.open = 1, M.smp.scr = 2;                      /* (the sampler's Trim) */
+    CHECK(!rfmv_loop_to_steps(&M) || !rfmv_smp_shown(&M));
+    M.smp.open = 0, M.smp.scr = 0;
+    hold_track(3), hit(26), track(3, 0), rest();        /* (the Kit view, slicing) */
+    CHECK(rfmv_kit_active(&M) && rfmv_loop_to_steps(&M));
+    M.kit.sl_on = 1;
+    CHECK(!rfmv_loop_to_steps(&M));
+    clear(), tap_step(13);                              /* (a step while slicing: not the step looper's) */
+    CHECK(!count(RFM_MOVE_ACT_LOOP_REC) && !count(RFM_MOVE_ACT_LOOP_DUB));
+    M.kit.sl_on = 0;
+    CHECK(rfmv_loop_to_steps(&M));                      /* (taken back after) */
+    tap_track(0), rest();
+    /* _10: Replace records the playing loop's bars (its Steps: 3 bars) */
+    loop_in(0, 4);
+    M.loop.slot[0].v[RFM_MOVE_LOOP_P_LENGTH] = 48;
+    st_reset(), ST.lane[0].play = 0, st_send();
+    M.seq.playing = 1;
+    rest(), clear();
+    tap_step(2);
+    a = last(RFM_MOVE_ACT_LOOP_REC);
+    CHECK(a && a->param == RFM_MOVE_LOOP_R_START && a->index == 0 && a->value == 3);
+    tap_step(3);                                        /* (key 4: cancelled, stopped) */
+    M.seq.playing = 0;
+    rest();
+    /* _11: a full lane (lane 2): Rec does nothing, its keys flash white, the Full icon */
+    for (k = 8; k < 16; k++)
+        loop_in(k, 1);
+    st_reset(), st_send();
+    rest(), clear();
+    tap_step(4);
+    CHECK(!count(RFM_MOVE_ACT_LOOP_REC) && !strcmp(M.loop.to_msg, "Lane 2 Full") && M.loop.to_ev[0][1] == TI_FULL);
+    leds(w);
+    for (k = 4, white = 0; k < 8; k++)
+        white += is_rgb(w[L_STEP0 + k], 255, 255, 255);
+    CHECK(white == 4);
+    screen();
+    dump("b2_full");
+    CHECK(lit_n(1, 0, 10, 10) > 50 && lit_n(13, 0, 25, 10) > 20);   /* (the lane's box, the full row icon) */
+    /* the target is saved with the project */
+    M.loop.to_target[2] = 4;
+    rfmv_loop_write(&M, part);
+    CHECK(part[16 + 2 * 4 + 3] == 4);
+    M.loop.to_target[2] = 0;
+    rfmv_loop_read(&M, part, 20);
+    rfmv_loop_loaded_project(&M);
+    CHECK(M.loop.to_target[2] == 4 && !M.loop.to_on);   /* (hf_steplooper_9: off once a project opens) */
+    rfmv_loop_to_set(&M, 1);
+    rest(), clear();
+    tap_step(8);                                        /* (lane 3: its saved target, scene 4) */
+    CHECK(last(RFM_MOVE_ACT_LOOP_REC) && last(RFM_MOVE_ACT_LOOP_REC)->index == 2 * 8 + 3);
+    /* _12: lane 3 records; lane 1's Rec ends it at the bar: lane 3 loop, lane 1 REC (icons) */
+    st_reset(), ST.rec[0].slot = 19, ST.rec[0].state = RFM_MOVE_LOOP_RS_RECORDING, ST.rec[0].bar = 6, st_send();
+    M.seq.playing = 1;
+    leds(w);                                            /* (_14: bar 6: all four red, the second blinking) */
+    for (k = 8, red = 0; k < 12; k++)
+        red += w[L_STEP0 + k][0] && !w[L_STEP0 + k][1] && !w[L_STEP0 + k][2];
+    CHECK(red >= 3);
+    for (k = 0; k < 4; k++)
+        loop_in(k == 0 ? 1 : 0, 1);
+    M.loop.slot[1].path[0] = 0, M.loop.slot[1].st = 0;  /* (lane 1: slot 2 empty, its pedal's) */
+    M.loop.to_target[0] = 0;
+    rest(), clear();
+    tap_step(0);
+    CHECK(count(RFM_MOVE_ACT_LOOP_REC) == 2 && A[0].param == RFM_MOVE_LOOP_R_END && A[0].index == 19 &&
+          M.loop.to_ev[0][0] == 3 && M.loop.to_ev[0][1] == TI_LOOP && M.loop.to_ev[1][0] == 1 && M.loop.to_ev[1][1] == TI_REC);
+    screen();
+    dump("b2_twolanes");
+    CHECK(lit_n(1, 0, 10, 10) > 50 && lit_n(31, 0, 40, 10) > 50);   /* (two lane boxes) */
+    st_reset(), ST.rec[0].slot = 19, ST.rec[0].state = RFM_MOVE_LOOP_RS_RECORDING, ST.rec[0].bar = 2;
+    ST.rec[1].slot = 1, ST.rec[1].state = RFM_MOVE_LOOP_RS_ARMED, st_send();
+    leds(w);                                            /* (lane 3 ending: its keys its colour or dim red, not the
+                                                         * bars) */
+    CHECK(M.loop.rs[19] == RFM_MOVE_LOOP_RS_ENDING);
+    rfm_move_loop_recorded(&M, 1, RFM_MOVE_LOOP_NOTHING, NULL, 0, 0, 0, 0, 0, NULL);
+    rfm_move_loop_recorded(&M, 19, RFM_MOVE_LOOP_NOTHING, NULL, 0, 0, 0, 0, 0, NULL);
+    /* _15: Dub with the lane's Source Loops: blocked (key 2 flashes, the cross) */
+    M.loop.lane[0][RFM_MOVE_LOOP_L_SOURCE] = RFM_MOVE_LOOP_SRC_LOOPS;
+    st_reset(), ST.lane[0].play = 0, st_send();
+    rest(), clear();
+    tap_step(1);
+    CHECK(!count(RFM_MOVE_ACT_LOOP_DUB) && M.loop.to_ev[0][1] == TI_BLOCK && !M.loop.to_dub[0]);
+    M.loop.lane[0][RFM_MOVE_LOOP_L_SOURCE] = RFM_MOVE_LOOP_SRC_PLAYED;
+    /* a recording cut at the limit (CUT): kept, not played; Too Long on the screen and the keys */
+    rest(), clear();
+    {
+        uint8_t pk[RFM_MOVE_LOOP_PEAKS];
+        memset(pk, 50, sizeof pk);
+        rfm_move_loop_recorded(&M, 24, RFM_MOVE_LOOP_CUT, "@/Loops/4-1 59bpm 15b.wav", 2822400, 44100, 15, 590,
+                               RFM_MOVE_LOOP_PEAKS, pk);
+    }
+    CHECK(M.loop.slot[24].bars == 15 && M.loop.tlong[24] && M.loop.to_ev[0][0] == 4 && M.loop.to_ev[0][1] == TI_LONG);
+    leds(w);
+    screen();
+    dump("b2_toolong");
+    /* a Dub refused Too Long (the host's answer): the lane's keys flash, the hourglass */
+    rest(), clear();
+    rfm_move_loop_recorded(&M, 0, RFM_MOVE_LOOP_TOO_LONG, NULL, 0, 0, 0, 0, 0, NULL);
+    CHECK(M.loop.tlong[0] && M.loop.to_ev[0][1] == TI_LONG && M.loop.slot[0].path[0]);
+    tap_step(1);                                        /* (a Dub on it again: refused at once) */
+    CHECK(!count(RFM_MOVE_ACT_LOOP_DUB) && M.loop.to_ev[0][1] == TI_LONG);
+    M.seq.playing = 0;
+}
+
 int main(void)
 {
     t_cap();
@@ -1266,5 +1388,6 @@ int main(void)
     t_b2_migrate();
     t_b2_to_looper();
     t_b2_pads();
+    t_b2_steploop();
     return check_done("move_looper");
 }

@@ -314,6 +314,7 @@ int rfm_move_smp_set(rfm_move_t *m, int k, int value)
 /* (stage 2) the screen over the tab: a take's actions, Trim; else the tab's own */
 static int in_takes(const rfm_move_t *m) { return S(m)->scr == SCR_TAB && S(m)->tab == RFM_MOVE_SMP_TAB_TAKES; }
 static int in_trim(const rfm_move_t *m) { return S(m)->scr == SCR_TRIM; }
+int rfmv_smp_trim_up(const rfm_move_t *m) { return rfmv_smp_cap(m) && rfmv_smp_shown(m) && in_trim(m); }   /* (hf_steplooper_8) */
 /* where Undo is the app's: the takes' screens (Takes, Tools, a take's actions, Trim) */
 static int undo_ours(const rfm_move_t *m) { return S(m)->scr != SCR_TAB || S(m)->tab != RFM_MOVE_SMP_TAB_RECORD; }
 static void info(rfm_move_t *m, const char *a, const char *b)   /* a short message (ours) */

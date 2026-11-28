@@ -444,7 +444,9 @@ enum { RFM_MOVE_LOOP_SRC_PLAYED, RFM_MOVE_LOOP_SRC_TRACK1, RFM_MOVE_LOOP_SRC_TRA
 #define RFM_MOVE_LOOP_LENGTHS 6                         /* a lane's Length: Open, 1, 2, 4, 8, 16 bars */
 /* a slot's state (rfm_move_loop_loaded / _recorded's status) */
 enum { RFM_MOVE_LOOP_EMPTY, RFM_MOVE_LOOP_LOADING, RFM_MOVE_LOOP_OK, RFM_MOVE_LOOP_MISSING, RFM_MOVE_LOOP_FAILED,
-       RFM_MOVE_LOOP_TOO_LONG, RFM_MOVE_LOOP_NOTHING };   /* (NOTHING: a recording ended with no whole bar) */
+       RFM_MOVE_LOOP_TOO_LONG, RFM_MOVE_LOOP_NOTHING, RFM_MOVE_LOOP_CUT };   /* (NOTHING: a recording ended with no
+                                                         * whole bar; (2026-11-27, hf_steplooper_15) CUT: kept, but cut at
+                                                         * the looper's limit (its spare full: whole bars, not playing) */
 enum { RFM_MOVE_LOOP_RS_NONE, RFM_MOVE_LOOP_RS_ARMED, RFM_MOVE_LOOP_RS_RECORDING, RFM_MOVE_LOOP_RS_ENDING };
 #define RFM_MOVE_LOOP_SLOT_BYTES_V19 (RFM_MOVE_LOOP_PATH + 1 + 2 + 2 * RFM_MOVE_LOOP_P_N_V19)   /* (121) */
 #define RFM_MOVE_LOOP_SLOT_BYTES (RFM_MOVE_LOOP_SLOT_BYTES_V19 + 8)   /* (129, version 20: the markers u32) */
@@ -1864,6 +1866,13 @@ typedef struct {                                        /* (RAM, looper.c) */
     uint8_t sarm;                                       /* (hf_cross_3) Sample pressed alone: armed, the next slot pad
                                                          * records into its slot (full or not) */
     uint8_t pads_kit;                                   /* (hf_looper_6) the pads played the kit last (else a firmware) */
+    /* (2026-11-27, batch 2) the step looper shows what happened as icons (hf_steplooper_12): up to two events, each a
+     * lane + 1 and an icon (looper.c TI_*); a lane's keys flash once for Full, a blocked Dub, Too Long (TF_*) */
+    uint8_t to_ev[2][2];
+    uint8_t to_fl[RFM_MOVE_LOOP_LANES];
+    uint32_t to_fl_ms[RFM_MOVE_LOOP_LANES];
+    uint8_t tlong[RFM_MOVE_LOOP_SLOTS];                 /* (hf_steplooper_15) a slot's loop cut at the looper's limit
+                                                         * (RFM_MOVE_LOOP_CUT) or refused Too Long: its sign on the key */
     uint32_t pend_take;                                 /* (hf_looper_11) a take's To Looper: the next slot pad loads
                                                          * it (the slots blinking) */
     uint16_t st_down;                                   /* step keys down */
