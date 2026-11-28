@@ -359,11 +359,12 @@ static void t_launch(void)
     leds(w);
     CHECK(is_rgb(w[L_PAD0 + sp(0, 1)], 255, 120, 0));    /* (playing: lane 1's orange, full: Track 1's) */
     rest(), clear();
-    tap(0, 1);
+    tap(0, 1);                                          /* (hf_looper_5, session view's rules: a click on a playing
+                                                         * loop keeps it playing, chosen) */
+    CHECK(!count(RFM_MOVE_ACT_LOOP_LAUNCH) && M.loop.ask[0] == -1 && M.loop.cur == 1);
+    tap(0, 1);                                          /* (a double click: it stops now) */
     a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
-    CHECK(a && a->down == 0 && a->index == 0 && a->value == RFM_MOVE_LQ_BAR && M.loop.ask[0] == 8);
-    tap(0, 1);
-    CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->down == 0 && last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT);
+    CHECK(a && a->down == 0 && a->index == 0 && a->value == RFM_MOVE_LQ_INSTANT && M.loop.ask[0] == 8);
     /* the project's Launch setting (Beat): each launch at it */
     st_reset(), ST.lane[0].play = 1, st_send();
     M.seq.launch_q = RFM_MOVE_LQ_BEAT;
@@ -415,12 +416,12 @@ static void t_scenes(void)
     screen();
     dump("loops");
     CHECK(lit_n(0, 0, 16, 64) > 20 && lit_n(18, 2, 128, 14) > 40);   /* (board A: the scene numbers, the bars) */
-    /* b: Shift + any pad of a column: its scene (scene 1: lane 1 plays it, lanes 2, 3 stop) */
+    /* b (hf_cross_4, the owner's "keep shift + pad to select silently"): Shift + a pad only chooses it, as the kit's */
     clear();
     button(MR_CC_SHIFT, 1), hit(sp(3, 0)), button(MR_CC_SHIFT, 0);
-    for (i = 0, n = 0; i < nact; i++)
-        n += A[i].kind == RFM_MOVE_ACT_LOOP_LAUNCH;
-    CHECK(n == 3 && M.loop.ask[0] == 0 && M.loop.ask[1] == 8 && M.loop.ask[2] == 8 && !M.loop.rs[24]);
+    CHECK(!loop_acts() && M.loop.cur == 24 && !M.loop.rs[24]);
+    button(MR_CC_SHIFT, 1), hit(sp(0, 2)), button(MR_CC_SHIFT, 0);
+    CHECK(!loop_acts() && M.loop.cur == 2);
     /* c: a slide down column 3 (lane 1's pad, then lane 2's a moment later) */
     rest(), clear();
     st_send();                                          /* (the host: as before) */
@@ -1040,6 +1041,62 @@ static void t_b2_colours(void)
           !w[L_RING0 + 2][0]);                          /* (Source, Length: yellow; Count-in teal) */
 }
 
+/* hf_looper_5 (session view's rules: a click on a playing loop keeps it, a double click stops it; a held pad for its
+ * level or + Sample starts or stops nothing); hf_cross_4 (Shift + a pad: silent) */
+static void t_b2_session(void)
+{
+    const rfm_move_act_t *a;
+    looper_view();
+    loop_in(1, 2), loop_in(2, 1);
+    st_reset(), ST.lane[0].play = 1, st_send();
+    M.loop.page = 0;
+    rest(), clear();
+    /* a playing loop held + the volume knob: its level, it plays on */
+    pad(sp(0, 1), 100);
+    adv_ms(400);
+    knob(8, -3);
+    pad(sp(0, 1), 0);
+    CHECK(!count(RFM_MOVE_ACT_LOOP_LAUNCH) && M.loop.slot[1].v[RFM_MOVE_LOOP_P_LEVEL] < 100);
+    /* a stopped loop held + the volume knob: its level, nothing launched at the release */
+    rest(), clear();
+    pad(sp(0, 2), 100);
+    CHECK(!count(RFM_MOVE_ACT_LOOP_LAUNCH));            /* (its launch waits for the release) */
+    touch(8, 1), knob(8, 2), touch(8, 0);
+    pad(sp(0, 2), 0);
+    CHECK(!count(RFM_MOVE_ACT_LOOP_LAUNCH) && M.loop.slot[2].v[RFM_MOVE_LOOP_P_LEVEL] > 100 && M.loop.ask[0] == -1);
+    /* a stopped loop held + Sample: records over it, nothing launched */
+    rest(), clear();
+    pad(sp(0, 2), 100), press(MR_CC_SAMPLE), pad(sp(0, 2), 0);
+    CHECK(!count(RFM_MOVE_ACT_LOOP_LAUNCH) && last(RFM_MOVE_ACT_LOOP_REC) && last(RFM_MOVE_ACT_LOOP_REC)->index == 2);
+    rfm_move_loop_recorded(&M, 2, RFM_MOVE_LOOP_NOTHING, NULL, 0, 0, 0, 0, 0, NULL);
+    /* a stopped loop's click: launched at the release, timed from its press */
+    rest(), clear();
+    pad(sp(0, 2), 100);
+    adv_ms(60);
+    pad(sp(0, 2), 0);
+    a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
+    CHECKF(a && a->down == 1 && a->index == 2 && a->value == RFM_MOVE_LQ_BAR && a->ago_ms >= 60 && a->ago_ms < 100, "ago %d",
+           a ? a->ago_ms : -1);
+    /* held past the hold time with nothing else: launched at the release, timed from then */
+    rest(), clear();
+    pad(sp(0, 2), 100);
+    adv_ms(RFM_MOVE_SEQ_HOLD_MS + 200);
+    pad(sp(0, 2), 0);
+    CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH) && last(RFM_MOVE_ACT_LOOP_LAUNCH)->down == 1 && !last(RFM_MOVE_ACT_LOOP_LAUNCH)->ago_ms);
+    /* an empty slot of a playing lane (not the Record page): chosen, the lane stops at the bar; a double click: now */
+    rest(), clear();
+    M.loop.ask[0] = -1;
+    tap(0, 5);
+    a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
+    CHECK(a && a->down == 0 && a->index == 0 && a->value == RFM_MOVE_LQ_BAR && M.loop.cur == 5 && !count(RFM_MOVE_ACT_LOOP_REC));
+    tap(0, 5);
+    CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->down == 0 && last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT);
+    /* Loop held + a pad: silent too */
+    rest(), clear();
+    button(MR_CC_LOOP, 1), hit(sp(0, 2)), button(MR_CC_LOOP, 0);
+    CHECK(!loop_acts() && M.loop.cur == 2);
+}
+
 int main(void)
 {
     t_cap();
@@ -1053,5 +1110,6 @@ int main(void)
     t_round2();
     t_steploop();
     t_b2_colours();
+    t_b2_session();
     return check_done("move_looper");
 }

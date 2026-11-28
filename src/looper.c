@@ -470,7 +470,7 @@ static void live_reset(rfm_move_t *m)                   /* what was asked or hel
     for (l = 0; l < LANES; l++)
         t->ask[l] = -1;
     memset(t->rs, 0, sizeof t->rs);
-    t->st_ok = 0, t->copy_src = -1, t->tap_slot = -1, t->kpop = -1, t->lvl = 0;
+    t->st_ok = 0, t->copy_src = -1, t->tap_slot = -1, t->kpop = -1, t->lvl = 0, t->pend = 0;
     t->und = 0, t->und_rec = 0;
     if (t->br)
         rfmv_kit_lbr_close(m);
@@ -555,7 +555,7 @@ void rfmv_loop_close(rfm_move_t *m, int restore)
     rfm_move_loop_t *t = LP(m);
     if (!t->on)
         return;
-    t->on = 0, t->kpop = -1, t->copy_src = -1, t->down = 0, t->st_down = 0, t->lvl = 0;
+    t->on = 0, t->kpop = -1, t->copy_src = -1, t->down = 0, t->pend = 0, t->st_down = 0, t->lvl = 0;
     if (t->br)                                          /* (round 2: the browser closed with the view) */
         rfmv_kit_lbr_close(m), t->br = 0;
     if (restore && t->prev_ok) {
@@ -812,6 +812,54 @@ static int held_slot(const rfm_move_t *m)               /* a slot's pad held (th
             best = p, at = t->pad_ms[p];
     return best < 0 ? -1 : slot_of_pad(best);
 }
+/* (2026-11-27, the musician's review hf_looper_5, the owner's "same rules as session view. Double click a clip to
+ * stop") a slot's pad, as session view's clip pads (seq_ui.c): a loop playing: a click keeps it playing (chosen), a
+ * double click stops it now; a loop not playing: a click launches it at the launch time (at the pad's release, from
+ * its press: a hold used for the volume knob or Sample starts nothing), a double click now; an empty slot: on the
+ * Record page it records (the page is the looper's Rec armed), elsewhere it is chosen and its lane stops at the launch
+ * time (a double click: now), as session view's empty slot stops its track. A recording: its pad ends it at the bar,
+ * armed: cancelled (as before) */
+static void pad_press(rfm_move_t *m, int p, int s)
+{
+    rfm_move_loop_t *t = LP(m);
+    const int l = lane_of(s), rs = rec_state(m, s);
+    if (rs) {
+        slot_tap(m, s, 0);
+        return;
+    }
+    choose(m, s, 0);
+    if (!has_loop(CSL(m, s))) {
+        if (t->page == PG_RECORD) {
+            rec_start(m, s);
+            return;
+        }
+        if (dbl(m, s, 4)) {
+            if (lane_play(m, l) >= 0 || lane_next(m, l) >= 0)
+                stop_lane(m, l, 1);
+            tap_mark(m, s, 4, 1);
+        } else {
+            if (lane_play(m, l) >= 0 || (lane_next(m, l) >= 0 && lane_next(m, l) != STOP))
+                stop_lane(m, l, 0);
+            tap_mark(m, s, 4, 0);
+        }
+        touched(m);
+        return;
+    }
+    if (dbl(m, s, 2)) {                                 /* (it played before the first click: it stops now) */
+        stop_lane(m, l, 1);
+        tap_mark(m, s, 2, 1);
+    } else if (dbl(m, s, 1)) {                          /* (the first click's launch, now) */
+        t->pend &= ~(1u << p);
+        launch(m, s, 1);
+        tap_mark(m, s, 1, 1);
+    } else if (lane_play(m, l) == scene_of(s) && lane_next(m, l) < 0) {
+        tap_mark(m, s, 2, 0);                           /* (playing: it plays on, chosen) */
+    } else {
+        t->pend |= 1u << p;                             /* (its launch at the release) */
+        tap_mark(m, s, 1, 0);
+    }
+    touched(m);
+}
 static void pad_down(rfm_move_t *m, int p)
 {
     rfm_move_loop_t *t = LP(m);
@@ -845,15 +893,16 @@ static void pad_down(rfm_move_t *m, int p)
         mute_flip(m, s);
         return;
     }
-    if (t->ldown) {                                     /* Loop held + a pad: chosen, silent (the owner's Shift + a
-                                                         * pad launches the column now) */
+    if (t->ldown) {                                     /* Loop held + a pad: chosen, silent */
         t->ldown = 2;
         choose(m, s, 1);
         return;
     }
-    if (q->mods & SEQ_M_SHIFT) {                        /* (lp_scene b) Shift + any pad of the column: its scene */
+    if (q->mods & SEQ_M_SHIFT) {                        /* (hf_cross_4, the owner's "keep shift + pad to select
+                                                         * silently": as the kit's and session view's; it was lp_scene
+                                                         * b, the column's scene) Shift + a pad: chosen, nothing plays */
         q->mods_used |= SEQ_M_SHIFT;
-        scene_tap(m, scene_of(s));
+        choose(m, s, 1);
         return;
     }
     if (lane_of(s) > 0) {                               /* (lp_scene c) a slide down the column: the pad above pressed
@@ -864,19 +913,31 @@ static void pad_down(rfm_move_t *m, int p)
             const int sa = slot_of_pad(pa);
             if (rec_state(m, sa) == RFM_MOVE_LOOP_RS_ARMED && t->und_rec == sa + 1)
                 rec_cancel(m, sa);                      /* (the first pad's tap armed it: the slide's scene instead) */
+            t->pend &= ~(1u << pa);                     /* (its launch at the release: the scene's instead) */
             if (!(t->tap_kind == 3 && t->tap_slot == 64 + scene_of(s) && at - t->tap_ms < RFM_MOVE_LOOP_SLIDE_MS))
                 scene_launch(m, scene_of(s), 0), tap_mark(m, 64 + scene_of(s), 3, 0);
             choose(m, s, 0);
             return;
         }
     }
-    slot_tap(m, s, t->page == PG_RECORD);
+    pad_press(m, p, s);
 }
 static void pad_up(rfm_move_t *m, int p)
 {
     rfm_move_loop_t *t = LP(m);
+    const uint32_t held = now(m) - t->pad_ms[p];
     t->down &= ~(1u << p);
     t->up_ms[p] = now(m);
+    if (t->pend >> p & 1) {                             /* (hf_looper_5) a stopped loop's click: it launches now, at
+                                                         * the launch time from its press (held long: from now) */
+        const int s = slot_of_pad(p);
+        t->pend &= ~(1u << p);
+        if (has_loop(CSL(m, s)) && !rec_state(m, s)) {
+            t->act_ago = (uint16_t)(held < RFM_MOVE_SEQ_HOLD_MS ? held : 0);
+            launch(m, s, 0);
+            t->act_ago = 0;
+        }
+    }
 }
 static void step_down(rfm_move_t *m, int i)
 {
@@ -1301,6 +1362,7 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
     case MR_EV_KNOB:
         if (i == 8 && held_slot(m) >= 0 && ev->value && !q->smenu) {   /* a slot held + the volume knob: its level */
             const int s = held_slot(m);
+            t->pend &= ~t->down;                        /* (hf_looper_5: the hold was for its level: nothing launched) */
             if (has_loop(CSL(m, s))) {                  /* (0.5 dB a detent, as every level) */
                 choose(m, s, 0);
                 lvl_show(m, 1, 0);
@@ -1314,6 +1376,7 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
         return 1;
     case MR_EV_TOUCH:
         if (i == 8 && ev->value && held_slot(m) >= 0 && !q->smenu && has_loop(CSL(m, held_slot(m)))) {
+            t->pend &= ~t->down;
             choose(m, held_slot(m), 0);
             lvl_show(m, 1, 1);
             return 1;
@@ -1338,6 +1401,7 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
             const int h = held_slot(m), r = rec_any(m);
             if (h >= 0) {                               /* a slot held + Sample: records into it, full or not */
                 t->sdown = 1;
+                t->pend &= ~t->down;                    /* (hf_looper_5: nothing launched at its release) */
                 rec_start(m, h);
                 return 1;
             }

@@ -1850,6 +1850,9 @@ typedef struct {                                        /* (RAM, looper.c) */
     uint8_t tap_kind;                                   /* .. what it did: 1 a launch, 2 a stop, 3 a scene */
     uint32_t tap_ms;
     int8_t tap_scene;
+    /* (2026-11-27, the musician's review hf_looper_5: session view's rules) a stopped loop's press launches at its
+     * release (quantized from the press), unless the hold was used meanwhile (the volume knob, Sample, a slide) */
+    uint32_t pend;                                      /* the pads whose release launches their loop */
     uint16_t st_down;                                   /* step keys down */
     int8_t ask[RFM_MOVE_LOOP_LANES];                    /* a launch asked, not in the host's status yet: a scene, 8 a
                                                          * stop, -1 none */
