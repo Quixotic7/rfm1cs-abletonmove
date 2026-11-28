@@ -189,8 +189,9 @@ static const int8_t PAGE_K[RFM_MOVE_KIT_PG_N][8] = {
     { -1, -1, -1, -1, -1, -1, -1, -1 },                 /* (Trig: the sequencer's TRIG page, trig_page) */
     { RFM_MOVE_KIT_P_ATTACK, RFM_MOVE_KIT_P_DECAY, RFM_MOVE_KIT_P_SUSTAIN, RFM_MOVE_KIT_P_RELEASE, -1, -1,
       RFM_MOVE_KIT_P_CHOKE, RFM_MOVE_KIT_P_REVERSE },   /* (5, 6: the engine's further two, ENG_K) */
-    { RFM_MOVE_KIT_P_WARP, RFM_MOVE_KIT_P_STRETCH, RFM_MOVE_KIT_P_SPEED, RFM_MOVE_KIT_P_WPITCH, RFM_MOVE_KIT_P_WGRAIN,
-      RFM_MOVE_KIT_P_WJITTER, -1, -1 },                 /* (Beats: 6 Search; warp_dead) */
+    { RFM_MOVE_KIT_P_WARP, RFM_MOVE_KIT_P_STRETCH, RFM_MOVE_KIT_P_WPITCH, RFM_MOVE_KIT_P_SPEED, RFM_MOVE_KIT_P_WGRAIN,
+      RFM_MOVE_KIT_P_WJITTER, -1, -1 },                 /* (Beats: 6 Search; warp_dead. 2026-11-27, hf_cross_6: the
+                                                         * looper's order: Warp, Sync, Pitch, then Speed) */
     { RFM_MOVE_KIT_P_CUTOFF, RFM_MOVE_KIT_P_RESO, RFM_MOVE_KIT_P_MORPH, RFM_MOVE_KIT_P_FENV, RFM_MOVE_KIT_P_FATTACK,
       RFM_MOVE_KIT_P_FDECAY, RFM_MOVE_KIT_P_FSUSTAIN, RFM_MOVE_KIT_P_FRELEASE },
     { RFM_MOVE_KIT_P_LEVEL, RFM_MOVE_KIT_P_PAN, RFM_MOVE_KIT_P_CUTOFF, -1, RFM_MOVE_KIT_P_SEND1, RFM_MOVE_KIT_P_SEND2,
@@ -227,9 +228,11 @@ static int knob_p(const rfm_move_t *m, int k)
         return ENG_K[mode_of(d)][k - 4];
     if (pg == RFM_MOVE_KIT_PG_SAMPLE2 && (k == 4 || k == 5))
         return ENG_K[mode_of(d)][k];
-    if (pg == RFM_MOVE_KIT_PG_WARP) {                   /* (dark: Granular; Off past knob 1; Repitch past Speed) */
+    if (pg == RFM_MOVE_KIT_PG_WARP) {                   /* (dark: Granular; Off past knob 1; Repitch: Pitch and past
+                                                         * Speed) */
         const int w = warp_of(d);
-        if (mode_of(d) == RFM_MOVE_KIT_M_GRANULAR || (w == RFM_MOVE_KIT_W_OFF && k) || (w == RFM_MOVE_KIT_W_REPITCH && k > 2))
+        if (mode_of(d) == RFM_MOVE_KIT_M_GRANULAR || (w == RFM_MOVE_KIT_W_OFF && k) ||
+            (w == RFM_MOVE_KIT_W_REPITCH && (k == 2 || k > 3)))
             return -1;
         if (k == 5 && w == RFM_MOVE_KIT_W_BEATS)
             return RFM_MOVE_KIT_P_WSEARCH;

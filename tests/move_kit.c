@@ -533,26 +533,26 @@ static void t_knobs(void)
     CHECK(M.kit.pad[4].v[RFM_MOVE_KIT_P_ATTACK] == 1 && M.kit.pad[4].v[RFM_MOVE_KIT_P_RELEASE] == 2 &&
           M.kit.pad[4].v[RFM_MOVE_KIT_P_CHOKE] == 2 && M.kit.pad[4].v[RFM_MOVE_KIT_P_REVERSE] == 1);
     knob(7, -5);
-    /* Warp: 1 the algorithm (Off: the rest dark), 2 Sync, 3 Speed, 4 Pitch (not Repitch's), 5, 6 its own */
+    /* Warp: 1 the algorithm (Off: the rest dark), 2 Sync, 3 Pitch (not Repitch's), 4 Speed (hf_cross_6: the looper's order), 5, 6 its own */
     jog(1);
     CHECK(M.kit.page == RFM_MOVE_KIT_PG_WARP);
     leds(w);
     for (k = 0, lit_n = 0; k < 8; k++)
         lit_n += lit(w[L_RING0 + k]);
     CHECK(lit_n == 1);
-    knob(0, 5), knob(2, 4);                             /* (Repitch; Speed 0.05 a detent) */
+    knob(0, 5), knob(3, 4);                             /* (Repitch; Speed 0.05 a detent) */
     CHECK(M.kit.pad[4].v[RFM_MOVE_KIT_P_WARP] == RFM_MOVE_KIT_W_REPITCH && M.kit.pad[4].v[RFM_MOVE_KIT_P_SPEED] == 120);
     touch(1, 1), knob(1, 6), touch(1, 0);               /* (Sync on: Speed a multiplier) */
     CHECK(M.kit.pad[4].v[RFM_MOVE_KIT_P_STRETCH] == 2 && M.kit.pad[4].v[RFM_MOVE_KIT_P_SPEED] == 100);
-    knob(2, 1);
+    knob(3, 1);
     leds(w);
-    CHECK(M.kit.pad[4].v[RFM_MOVE_KIT_P_SPEED] == 150 && !lit(w[L_RING0 + 3]));   /* (Repitch: no Pitch) */
-    knob(0, 5), knob(3, 4), knob(4, 10), knob(5, 20);   /* (Grains) */
+    CHECK(M.kit.pad[4].v[RFM_MOVE_KIT_P_SPEED] == 150 && !lit(w[L_RING0 + 2]) && lit(w[L_RING0 + 3]));   /* (Repitch: no Pitch) */
+    knob(0, 5), knob(2, 4), knob(4, 10), knob(5, 20);   /* (Grains) */
     CHECK(M.kit.pad[4].v[RFM_MOVE_KIT_P_WARP] == RFM_MOVE_KIT_W_GRAINS && M.kit.pad[4].v[RFM_MOVE_KIT_P_WPITCH] == 200 &&
           M.kit.pad[4].v[RFM_MOVE_KIT_P_WGRAIN] == 60 && M.kit.pad[4].v[RFM_MOVE_KIT_P_WJITTER] == 20);
     knob(0, 5), knob(5, 5);                             /* (Beats: 6 Search) */
     CHECK(M.kit.pad[4].v[RFM_MOVE_KIT_P_WARP] == RFM_MOVE_KIT_W_BEATS && M.kit.pad[4].v[RFM_MOVE_KIT_P_WSEARCH] == 15);
-    knob(1, -9), knob(3, -4), knob(0, -15);
+    knob(1, -9), knob(2, -4), knob(0, -15);
     CHECK(!M.kit.pad[4].v[RFM_MOVE_KIT_P_WARP] && !M.kit.pad[4].v[RFM_MOVE_KIT_P_STRETCH]);
     /* Filter, Pad Mix */
     jog(1);

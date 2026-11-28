@@ -233,7 +233,8 @@ static void t_record(void)
     uint8_t w[RFM_MOVE_NLEDS][3];
     const rfm_move_act_t *a;
     looper_view();
-    M.loop.page = 2;                                    /* (round 2: a tap records on the Record page) */
+    M.loop.page = 3;                                    /* (round 2: a tap records on the Record page; batch 2: the
+                                                         * fourth page, after Warp) */
     M.loop.lane[1][RFM_MOVE_LOOP_L_SOURCE] = RFM_MOVE_LOOP_SRC_TRACK2;
     tap(1, 2);                                          /* (lane 2, scene 3: an empty slot) */
     a = last(RFM_MOVE_ACT_LOOP_REC);
@@ -426,7 +427,7 @@ static void t_scenes(void)
     rest(), clear();
     st_send();                                          /* (the host: as before) */
     M.loop.ask[0] = M.loop.ask[1] = M.loop.ask[2] = -1;
-    M.loop.page = 2;                                    /* (round 2: the Record page's tap records) */
+    M.loop.page = 3;                                    /* (round 2: the Record page's tap records) */
     pad(sp(0, 5), 100);                                 /* (an empty slot: armed by its tap ..) */
     CHECK(M.loop.rs[5] == RFM_MOVE_LOOP_RS_ARMED);
     adv_ms(40);
@@ -484,36 +485,15 @@ static void t_pages(void)
     dump("switch");
     CHECK(lit_n(50, 7, 78, 35) > 300);                   /* (board B: the shown page a white cell) */
     jog(10);
-    CHECK(M.loop.page == 4);
-    jog(-3), rest();
+    CHECK(M.loop.page == 5);
+    jog(-4), rest();
     CHECK(M.loop.page == 1);
     screen();
     dump("loop");
     CHECK(lit_n(96, 0, 128, 12) > 5 && lit_n(0, 16, 128, 46) > 60);   /* (board C: the locator, the wave) */
-    /* the Loop page's knobs (round 2): 1 Start, 2 End (the markers), 3 Steps, 4 Pitch, 5 Reverse, 6 Warp; 7, 8 dark */
+    /* the Loop page's knobs (hf_cross_6): 1 Start, 2 End (the markers), 3 Reverse; the rest dark */
     leds(w);
-    CHECK(lit(w[L_RING0 + 0]) && lit(w[L_RING0 + 5]) && !lit(w[L_RING0 + 6]) && !lit(w[L_RING0 + 7]));
-    clear();
-    touch(3, 1), knob(3, 2), touch(3, 0);
-    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_PITCH] == 100 && last(RFM_MOVE_ACT_LOOP_SET) &&
-          last(RFM_MOVE_ACT_LOOP_SET)->param == RFM_MOVE_LOOP_P_PITCH && last(RFM_MOVE_ACT_LOOP_SET)->value == 100);
-    knob(3, 4);
-    screen();
-    dump("pitch");
-    CHECK(lit_n(0, 0, 128, 16) > 40);                   /* (board D: "Pitch", "+3 st") */
-    button(MR_CC_SHIFT, 1), knob(3, 5), button(MR_CC_SHIFT, 0);
-    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_PITCH] == 305);   /* (Shift: cents) */
-    /* (item 8) Steps: a bar a detent past 64, a beat past 16, a step below */
-    knob(2, -2);
-    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_LENGTH] == 28); /* (32 -> 28: a beat) */
-    knob(2, -6);
-    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_LENGTH] == 16);
-    knob(2, -4);
-    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_LENGTH] == 14 && last(RFM_MOVE_ACT_LOOP_SET)->param == RFM_MOVE_LOOP_P_LENGTH &&
-          last(RFM_MOVE_ACT_LOOP_SET)->value == 14);
-    knob(2, 4);
-    screen();
-    dump("length");
+    CHECK(lit(w[L_RING0 + 0]) && lit(w[L_RING0 + 2]) && !lit(w[L_RING0 + 3]) && !lit(w[L_RING0 + 5]) && !lit(w[L_RING0 + 7]));
     /* (item 8) the markers: a column of the close-up a detent, Shift a frame; sent in take; its peaks asked */
     clear();
     touch(0, 1), knob(0, 1);
@@ -544,12 +524,46 @@ static void t_pages(void)
     rest();
     screen();
     dump("markers");
+    knob(2, 5);
+    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_REVERSE] == 1);
+    knob(2, -5);
+    /* the Warp page (hf_cross_6, the kit's order): 1 Warp, 2 Steps, 3 Pitch (dark for Repitch, the kit's rule) */
+    jog(1), rest(), clear();
+    CHECK(M.loop.page == 2);
+    leds(w);
+    CHECK(lit(w[L_RING0 + 0]) && lit(w[L_RING0 + 1]) && !lit(w[L_RING0 + 2]) && !lit(w[L_RING0 + 3]));   /* (Repitch) */
+    screen();
+    dump("warp");
+    CHECK(lit_n(0, 16, 128, 46) > 60);
+    /* (item 8) Steps: a bar a detent past 64, a beat past 16, a step below */
+    knob(1, -2);
+    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_LENGTH] == 28); /* (32 -> 28: a beat) */
+    knob(1, -6);
+    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_LENGTH] == 16);
+    knob(1, -4);
+    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_LENGTH] == 14 && last(RFM_MOVE_ACT_LOOP_SET)->param == RFM_MOVE_LOOP_P_LENGTH &&
+          last(RFM_MOVE_ACT_LOOP_SET)->value == 14);
+    knob(1, 4);
+    screen();
+    dump("length");
     /* (item 7) Warp: Off, Repitch, Grains, Beats in the knob's order */
-    knob(5, 5);
+    knob(0, 5);
     CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_GRAINS);
-    knob(5, 5);
+    knob(0, 5);
     CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_BEATS);
-    knob(5, -15);
+    leds(w);
+    CHECK(lit(w[L_RING0 + 2]));                         /* (Beats: Pitch lit) */
+    clear();
+    touch(2, 1), knob(2, 2), touch(2, 0);
+    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_PITCH] == 100 && last(RFM_MOVE_ACT_LOOP_SET) &&
+          last(RFM_MOVE_ACT_LOOP_SET)->param == RFM_MOVE_LOOP_P_PITCH && last(RFM_MOVE_ACT_LOOP_SET)->value == 100);
+    knob(2, 4);
+    screen();
+    dump("pitch");
+    CHECK(lit_n(0, 0, 128, 16) > 40);                   /* (board D: "Pitch", "+3 st") */
+    button(MR_CC_SHIFT, 1), knob(2, 5), button(MR_CC_SHIFT, 0);
+    CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_PITCH] == 305);   /* (Shift: cents) */
+    knob(0, -15);
     CHECK(M.loop.slot[9].v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_OFF);
     /* Record: the lane's Source and Length */
     jog(1), rest(), clear();
@@ -580,7 +594,7 @@ static void t_pages(void)
     knob(1, 2);
     CHECK(M.loop.lane[1][RFM_MOVE_LOOP_L_LEVEL] > 100 && last(RFM_MOVE_ACT_LOOP_SET)->index == 33);
     /* (round 2) an empty slot chosen on the Loop page: the page stays (it shows the slot empty); a tap there chooses */
-    jog(-3), rest(), clear();
+    jog(-4), rest(), clear();
     button(MR_CC_LOOP, 1), hit(sp(3, 7)), button(MR_CC_LOOP, 0);
     CHECK(M.loop.page == 1);
     hit(sp(3, 6));
@@ -801,8 +815,8 @@ static void t_round2(void)
     CHECK(!M.loop.br && !M.kit.lbr);
     /* items 3, 6: the Record page: Count-in (3), In Level (4) and Monitor (5) are the sampler's own settings */
     rest(), clear();
-    jog(2), rest();
-    CHECK(M.loop.page == 2);
+    jog(3), rest();
+    CHECK(M.loop.page == 3);
     knob(3, 4);
     CHECK(M.s.smp[RFM_MOVE_SMP_INPUT] == 2 && last(RFM_MOVE_ACT_SMP_SET) && last(RFM_MOVE_ACT_SMP_SET)->index == RFM_MOVE_SMP_INPUT &&
           last(RFM_MOVE_ACT_SMP_SET)->value == 2);
@@ -973,7 +987,7 @@ static void t_steploop(void)
     CHECK(count(RFM_MOVE_ACT_KEY) > 0 && !count(RFM_MOVE_ACT_LOOP_REC));
     /* the Record page's knob 6 too, in the Sequencer */
     looper_view();
-    jog(2), rest();
+    jog(3), rest();
     knob(5, 5);
     CHECK(M.loop.to_on && !rfmv_loop_to_steps(&M));     /* (the Looper view keeps its scenes on the steps) */
     /* (hf_looper_10) a project loaded mid-recording and mid-overdub: both cancelled at the host first */
@@ -1031,7 +1045,7 @@ static void t_b2_colours(void)
     CHECK(px(1, 16 + 2 + 3) && px(2, 16 + 2 + 3) && !px(2, 16 + 2));   /* (lane 2's mark: its cell, the second) */
     CHECK(px(13, 32 + 3) && !px(13, 32 + 6));           /* (lane 3: scene 5 hollow, lined up) */
     /* the Record page: lane 3's number on a bar top right; knobs 1, 2 in lane 3's yellow */
-    M.loop.cur = 2 * 8 + 4, M.loop.page = 2;
+    M.loop.cur = 2 * 8 + 4, M.loop.page = 3;
     rest();
     screen();
     dump("b2_recpage");
@@ -1143,6 +1157,29 @@ static void t_b2_sample(void)
     CHECK(M.smp.open && M.s.smp[RFM_MOVE_SMP_SOURCE] == RFM_MOVE_SMP_SRC_INPUT && M.s.mode == RFM_MOVE_MODE_FM1);
 }
 
+/* hf_cross_6: an older looper part (no batch-2 mark, header byte 10): a pitched Repitch loop loads as Beats with its
+ * Pitch, the page past Loop one on (the Warp page is new); hf_steplooper_9: byte 9 (the step looper on) is ignored */
+static void t_b2_migrate(void)
+{
+    static uint8_t part[RFM_MOVE_LOOP_BYTES];
+    looper_view();
+    loop_in(5, 2), loop_in(6, 1);
+    M.loop.slot[5].v[RFM_MOVE_LOOP_P_PITCH] = 300;      /* (Repitch, pitched: before batch 2 it played faster) */
+    M.loop.slot[6].v[RFM_MOVE_LOOP_P_WARP] = RFM_MOVE_LOOP_W_GRAINS, M.loop.slot[6].v[RFM_MOVE_LOOP_P_PITCH] = -200;
+    M.loop.page = 2, M.loop.to_on = 1;
+    rfmv_loop_write(&M, part);
+    CHECK(part[10] == 1 && part[9] == 0 && rfmv_loop_check(part, 20) == 0);
+    rfmv_loop_read(&M, part, 20);                       /* (this build's own: as saved) */
+    CHECK(M.loop.page == 2 && M.loop.slot[5].v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_REPITCH && !M.loop.to_on);
+    part[10] = 0, part[9] = 1, part[2] = 2;             /* (an older one: the Record page was the third, the step
+                                                         * looper saved on) */
+    CHECK(rfmv_loop_check(part, 20) == 0);
+    rfmv_loop_read(&M, part, 20);
+    CHECK(M.loop.page == 3 && !M.loop.to_on);
+    CHECK(M.loop.slot[5].v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_BEATS && M.loop.slot[5].v[RFM_MOVE_LOOP_P_PITCH] == 300);
+    CHECK(M.loop.slot[6].v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_GRAINS && M.loop.slot[6].v[RFM_MOVE_LOOP_P_PITCH] == -200);
+}
+
 int main(void)
 {
     t_cap();
@@ -1158,5 +1195,6 @@ int main(void)
     t_b2_colours();
     t_b2_session();
     t_b2_sample();
+    t_b2_migrate();
     return check_done("move_looper");
 }

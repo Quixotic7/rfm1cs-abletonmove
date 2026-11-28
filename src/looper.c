@@ -94,9 +94,13 @@ static void rowi(mr_canvas_t *cv, int y, icon_t i, const char *val, int chosen)
 }
 
 /* ---- the pages (card lp_pages a) */
-enum { PG_LOOPS, PG_LOOP, PG_RECORD, PG_LOOPMIX, PG_LOOPERMIX, PG_N };
-static icon_t *const PG_ICON[PG_N] = { &PI_LANES, &I_LOOP, &PI_REC, &PI_MIX, &PI_MIXES };
-static const char *const PG_NAME[PG_N] = { "Loops", "Loop", "Record", "Loop Mix", "Looper Mix" };
+/* (2026-11-27, the musician's review hf_cross_6) "stretch to N steps" the kit's way: a Warp page after Loop, its knobs
+ * in the kit's Warp page's order: 1 Warp, 2 Steps (the kit's Sync), 3 Pitch (dark for Repitch, as the kit's) */
+static icon_t PI_WARP = { "...........", "...........", "...........", ".#.......#.", "##.......##", "###########",
+                          "##.......##", ".#.......#.", "...........", "...........", "..........." };
+enum { PG_LOOPS, PG_LOOP, PG_WARP, PG_RECORD, PG_LOOPMIX, PG_LOOPERMIX, PG_N };
+static icon_t *const PG_ICON[PG_N] = { &PI_LANES, &I_LOOP, &PI_WARP, &PI_REC, &PI_MIX, &PI_MIXES };
+static const char *const PG_NAME[PG_N] = { "Loops", "Loop", "Warp", "Record", "Loop Mix", "Looper Mix" };
 /* a knob's job on a page: a slot's setting (0..), a lane's (KL_SOURCE.. of the chosen slot's lane), the lanes' levels
  * (KL_LVL0 + lane), the strip's (KS_*), -1 dark and dead */
 /* (round 2) KG_*: the looper's own (Count-in, the step keys' takeover) and the sampler's input settings (its In Level,
@@ -105,8 +109,9 @@ enum { KL_SOURCE = 100, KL_LENGTH, KG_CIN, KG_INLVL, KG_MON, KG_STEPS, KL_LVL0 =
        KS_SEND2, KS_SEND3 };
 static const int16_t PAGE_K[PG_N][8] = {
     { KL_LVL0, KL_LVL0 + 1, KL_LVL0 + 2, KL_LVL0 + 3, -1, -1, -1, -1 },
-    { RFM_MOVE_LOOP_P_MSTART, RFM_MOVE_LOOP_P_MEND, RFM_MOVE_LOOP_P_LENGTH, RFM_MOVE_LOOP_P_PITCH, RFM_MOVE_LOOP_P_REVERSE,
-      RFM_MOVE_LOOP_P_WARP, -1, -1 },                   /* (round 2: the markers, Steps; 7: Launch mode, stage 2) */
+    { RFM_MOVE_LOOP_P_MSTART, RFM_MOVE_LOOP_P_MEND, RFM_MOVE_LOOP_P_REVERSE, -1, -1, -1, -1, -1 },   /* (round 2: the
+                                                         * markers; hf_cross_6: Steps, Pitch, Warp on the Warp page) */
+    { RFM_MOVE_LOOP_P_WARP, RFM_MOVE_LOOP_P_LENGTH, RFM_MOVE_LOOP_P_PITCH, -1, -1, -1, -1, -1 },
     { KL_SOURCE, KL_LENGTH, KG_CIN, KG_INLVL, KG_MON, KG_STEPS, -1, -1 },
     { RFM_MOVE_LOOP_P_LEVEL, RFM_MOVE_LOOP_P_PAN, RFM_MOVE_LOOP_P_SEND1, RFM_MOVE_LOOP_P_SEND2, RFM_MOVE_LOOP_P_SEND3,
       RFM_MOVE_LOOP_P_MUTE, -1, -1 },
@@ -357,7 +362,9 @@ void rfmv_loop_write(const rfm_move_t *m, uint8_t *p)
     p[0] = 1, p[1] = t->cur, p[2] = t->page;
     for (j = 0; j < RFM_MOVE_KIT_MIX_N; j++)
         p[3 + j] = t->mix[j];
-    p[8] = t->cin, p[9] = t->to_on;                     /* (version 20) */
+    p[8] = t->cin, p[9] = 0;                            /* (version 20; hf_steplooper_9: byte 9, the step looper's on,
+                                                         * is no longer saved: every project opens with it off) */
+    p[10] = 1;                                          /* (2026-11-27, batch 2: the Warp page, Repitch's Pitch rule) */
     p += 16;
     for (l = 0; l < LANES; l++, p += 4)
         p[0] = t->lane[l][0], p[1] = t->lane[l][1], p[2] = t->lane[l][2];
@@ -428,6 +435,7 @@ int rfmv_loop_check(const uint8_t *p, int ver)
 void rfmv_loop_read(rfm_move_t *m, const uint8_t *p, int ver)
 {
     rfm_move_loop_t *t = LP(m);
+    const uint8_t *const p0 = p;
     const int sb = ver >= 20 ? RFM_MOVE_LOOP_SLOT_BYTES : RFM_MOVE_LOOP_SLOT_BYTES_V19;
     int s, l, j;
     rfmv_loop_clear(m);
@@ -435,7 +443,9 @@ void rfmv_loop_read(rfm_move_t *m, const uint8_t *p, int ver)
     for (j = 0; j < RFM_MOVE_KIT_MIX_N; j++)
         t->mix[j] = p[3 + j];
     if (ver >= 20)
-        t->cin = p[8], t->to_on = p[9];
+        t->cin = p[8];                                  /* (hf_steplooper_9: byte 9 ignored, the step looper off) */
+    if (p[10] != 1 && t->page >= PG_WARP)
+        t->page++;                                      /* (before batch 2: no Warp page) */
     p += 16;
     for (l = 0; l < LANES; l++, p += 4)
         t->lane[l][0] = p[0], t->lane[l][1] = p[1], t->lane[l][2] = p[2];
@@ -460,6 +470,9 @@ void rfmv_loop_read(rfm_move_t *m, const uint8_t *p, int ver)
             d->v[RFM_MOVE_LOOP_P_MEND] = (int32_t)(e * RFM_MOVE_LOOP_MK_ONE / tot);
             d->v[RFM_MOVE_LOOP_P_START] = 0;
         }
+        if (p0[10] != 1 && d->v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_REPITCH && d->v[RFM_MOVE_LOOP_P_PITCH])
+            d->v[RFM_MOVE_LOOP_P_WARP] = RFM_MOVE_LOOP_W_BEATS;   /* (hf_cross_6: Repitch ignores Pitch now; a loop
+                                                         * saved pitched keeps its pitch in Beats, still its steps) */
         d->st = RFM_MOVE_LOOP_LOADING;
     }
 }
@@ -982,6 +995,8 @@ static int knob_job(const rfm_move_t *m, int k)
         return -1;                                      /* (an empty slot: its settings dark) */
     if ((j == KG_INLVL || j == KG_MON) && !rfmv_smp_cap(m))
         return -1;
+    if (j == RFM_MOVE_LOOP_P_PITCH && CSL(m, t->cur)->v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_REPITCH)
+        return -1;                                      /* (hf_cross_6, the kit's rule: Repitch's rate is the fit) */
     return j;
 }
 static int warp_rank(int w)
@@ -2350,6 +2365,7 @@ int rfmv_loop_screen(const rfm_move_t *m, mr_canvas_t *cv)
     switch (t->page % PG_N) {
     case PG_LOOPS: lanes_page(m, cv); break;
     case PG_LOOP:
+    case PG_WARP:
         if (has_loop(CSL(m, t->cur)))
             loop_page(m, cv);
         else
