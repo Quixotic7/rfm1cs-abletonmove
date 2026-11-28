@@ -1589,11 +1589,10 @@ blinking teal, armed blinking red, recording red, muted grey, the chosen slot wh
 | tap the red pad, or Sample | `R_END`: it ends at the next bar; the host plays it at once (the lane's) |
 | a slot held + Sample | records into it, full or not (Undo brings back the loop it replaced) |
 | a tap on an empty slot while another records | that one `R_END`, this one `R_START` (the host starts it on the same bar line) |
-| tap a loop | `LOOP_LAUNCH` down 1, value the Launch setting (`RFM_MOVE_LQ_*`); a playing loop: down 0 (its lane stops). A second tap within `RFM_MOVE_DOUBLE_MS`: the same now (`RFM_MOVE_LQ_INSTANT`) |
+| tap a loop | (batch 2, hf_looper_5: session view's rules) a stopped loop: `LOOP_LAUNCH` down 1 at the pad's release, value the Launch setting (`RFM_MOVE_LQ_*`), `ago_ms` its press (a hold used for the volume knob, Sample or a slide: nothing); a second press within `RFM_MOVE_DOUBLE_MS`: now (`RFM_MOVE_LQ_INSTANT`). A playing loop: chosen, it plays on; a double click: down 0 now (its lane stops). An empty slot off the Record page: its lane stops at the launch time (double: now) |
 | the left step under a column (1, 3 .. 15) | (`lp_scene` a) its scene: each lane's loop in the column launched, a lane with none stopped; stopped: the transport starts. Step 16: every lane stops. A double click: now |
-| Shift + any pad of a column | (`lp_scene` b) its scene, as its step |
 | a slide down a column | (`lp_scene` c) a pad pressed while the pad above it (same column) is held or was let go under 80 ms ago, and pressed under `RFM_MOVE_LOOP_SLIDE_MS` (400 ms) ago: the column's scene; the first pad's own tap is overridden (a recording it armed cancelled) |
-| Loop held + a pad; the arrows | (the owner's addition: Shift + a pad launches) the slot chosen, nothing played; Left / Right a scene, Up / Down a lane |
+| Shift + a pad, Loop held + a pad; the arrows | (batch 2, hf_cross_4: Shift + a pad is silent again, as the kit's) the slot chosen, nothing played; Left / Right a scene, Up / Down a lane |
 | Copy held + a loop, then slots | `LOOP_COPY` each (the same audio), its settings' `LOOP_SET`s; "Copied 1-1>2-3" |
 | Delete held + a loop / a scene's step | emptied (`LOOP_LOAD` none); a recording there: cancelled |
 | Undo | one step: the last recording, delete, copy or scene cleared (the slots as they were: `LOOP_LOAD` and `LOOP_SET`s) |
@@ -1604,9 +1603,8 @@ blinking teal, armed blinking red, recording red, muted grey, the chosen slot wh
 **Pages.** Loops (lanes 1..4's levels), Loop (Start in steps, Length: a beat, half a bar or whole bars of those
 recorded, Pitch in cents (a semitone a step; Shift: a cent), Reverse, Warp Repitch / Off), Record (the lane's Source,
 Length), Loop Mix (Level, Pan, Send 1..3, Mute), Looper Mix (the lanes' levels, the Loops strip's level, pan, sends 1,
-2). Levels 0..127, 100 = 0 dB, the shared level popup. An empty slot's Loop and Loop Mix pages show Record (its knobs
-dark); an empty slot chosen silently on them opens Record. While a recording is armed or runs the view shows it
-(boards I, J, K).
+2). Levels 0..127, 100 = 0 dB, the shared level popup. (Round 2) an empty slot's Loop and Loop Mix pages show it
+empty (its knobs dark); the page stays. While a recording is armed or runs the view shows it (boards I, J, K).
 
 **The sampler's Loops tab** (`RFM_MOVE_SMP_TAB_LOOPS`; `RFM_MOVE_SMP_TABS_BUILT` 0xF, the tab shown only with the
 looper's capability): the grid in small, the jog's slot underlined, one row; the jog a slot (up past the first: the
@@ -1667,6 +1665,27 @@ slot's markers; version 19 loads, its Start / Length as the markers). The sample
   armed / recording screen and set there while armed (the jog, knob 1), or in a kit track's settings (Shift + step 3,
   Rec Source, the sixth row: Manual and Capture never arm); a running take's never changes. `KIT_REC` vel = source + 1,
   down 2 = a change while armed.
+
+### The musician's review, batch 2 (2026-11-27; remoteFM14Move `docs/design/LOOPER-SPEC.md` "The musician's review, batch 2")
+
+| What | The core |
+|---|---|
+| Sample alone (the Kit and Looper views) | (hf_cross_3, Move's order) armed (`rfm_move_kit_t.sarm`, `rfm_move_loop_t.sarm`: Sample blinking red, the pads pulsing red, the screen's dot and dashed pads; Sample again, Back: disarmed); then a pad: a looper slot `R_START` (full or not, Undo); a kit pad `KIT_REC` down 1 (`rec_tap`): released within 300 ms it latches (`rec_latch`: the next pad press, unplayed, or Sample sends down 0), held: down 0 at the release |
+| Back held + Sample | (hf_sampler_3) the sampler app, its Source untouched, in every layout and view (`rfmv_smp_back_open`, before the views' input); Back's click does not come |
+| the grid's colours | (hf_cross_5) a lane's colour is the Track button's beside its row (`lane_rgb`: `RFMV_SLOT_RGB` 0..2, lane 4 teal): loops dim, playing full, lined up / stopping blinking; the step looper's groups and the lane knobs too |
+| a slot's pad | (hf_looper_5, session view's `seq_ui.c` rules) above (`pad_press`, `rfm_move_loop_t.pend`) |
+| Shift + a pad | (hf_cross_4) chosen silently (was the column's scene) |
+| the Warp page | (hf_cross_6) the looper's pages: Loops, Loop (1 Start, 2 End, 3 Reverse), **Warp** (1 Warp, 2 Steps, 3 Pitch: dark for Repitch), Record, Loop Mix, Looper Mix; the kit's Warp page 1 Warp, 2 Sync, 3 Pitch, 4 Speed. The looper part's header byte 10 = 1 (batch 2): an older part's pitched Repitch loop loads as Beats, its page one on past Loop |
+| a take's To Looper | (hf_looper_11) the sampler's take actions: Play .. To Kit, **To Looper**, Delete (`rfmv_loop_to`: the Looper view, the slots blinking; a pad: `LOOP_FILE` place `RFM_MOVE_KIT_PL_TAKES`, the take's id). Loaded audio (`ld_slot`) answers with Warp Beats |
+| the Loops page | (hf_looper_12) a row: the lane's mark (four cells stacked), its scene a block in a row of eight (hollow: lined up) |
+| the Record page | (hf_looper_8) the lane's number at 2x on a bar top right; knobs 1, 2 and the lane level knobs in the lane's colour |
+| Source Pads | (hf_looper_6, tried) `RFM_MOVE_LOOP_SRC_PADS`: what the pads played last (`rfm_move_loop_t.pads_kit`, set by a pad press: the Kit view's 1, elsewhere 0); sent resolved (Kit or Played) in `R_START`, `LOOP_DUB`, the lane's `LOOP_SET` |
+| Count-in | (hf_sampler_2) `rfm_move_loop_count_in` also answers for the sampler's armed Bars take; Play counts in wherever it is the Move's (`play_toggle` too); the sampler's Record tab's last row is the Count-in (with the looper) |
+| the step looper | (hf_steplooper_8) `rfmv_loop_to_steps` off while the kit slices, States are open or the sampler's Trim is up (`rfmv_smp_trim_up`); (_9) never restored from a project (header byte 9 written 0, ignored); (_10) Replace `R_START` value the playing loop's bars; (_11) a full lane: `to_slot` -1, key 1 nothing, its keys flash white, the Full icon; the lane's target in the part's lane byte 3; (_12) the overlay is icons (`to_ev`, `TI_*`: the lane's number boxed, then its icon; two lanes when a Rec ends another's), an ending recording's keys blink in its colour; (_14) past 4 bars all four red, the bar now's blinking; (_15) Dub blocked with Source Loops (key 2 flashes, the cross); `RFM_MOVE_LOOP_CUT` (kept, cut at the limit) and `_TOO_LONG` set `tlong`: "Too Long", the hourglass, the keys flash, key 1 pulses |
+| help | (hf_cross_7) the host's help.json: Kit, Looper, Step Looper as short child pages |
+
+Tests: `move_looper` `t_b2_colours`, `t_b2_session`, `t_b2_sample`, `t_b2_migrate`, `t_b2_to_looper`, `t_b2_pads`,
+`t_b2_steploop`, `t_b2_countin`; `move_kit` `t_sample_armed` and the Warp page.
 
 ## FX parameter pages (0.5.0)
 

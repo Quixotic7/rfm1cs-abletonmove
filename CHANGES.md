@@ -5,6 +5,22 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+- **The musician's review, batch 2 (2026-11-27; README "The musician's review, batch 2").**
+  - Recording in Move's order: in the Kit and Looper views Sample arms, then a pad records into itself (a kit pad's
+    tap latches until the next pad or Sample, a hold ends at the release; a looper slot from the bar, full or not).
+    Back held + Sample opens the sampler everywhere, its Source untouched (hf_cross_3, hf_sampler_3).
+  - The looper's slot pads follow session view's rules: a tap keeps a playing loop playing, a double click stops it;
+    a stopped loop launches at its release, timed from the press, so a hold for the volume knob or Sample starts
+    nothing; an empty slot stops its lane. Shift + a pad chooses silently (hf_looper_5, hf_cross_4).
+  - One Warp page (Warp, Sync / Steps, Pitch) in the kit and the looper; Pitch dark for Repitch; the looper part's
+    header byte 10 marks it (older pitched Repitch loops load as Beats) (hf_cross_6).
+  - A take's To Looper; loaded audio defaults to Warp Beats (hf_looper_11). Lane colours (the Track's beside the row),
+    the Loops page's lane marks, the Record page's lane (hf_cross_5, hf_looper_12, hf_looper_8). Source Pads, tried
+    (`RFM_MOVE_LOOP_SRC_PADS`, sent resolved) (hf_looper_6). One Count-in for the looper and the sampler's Bars arm
+    (hf_sampler_2).
+  - The step looper: steps aside for the kit's slicing, States and Trim; off when a project opens; Replace records
+    the loop's bars; a full lane does nothing; icons for its messages; past 4 bars all red; Dub blocked with Source
+    Loops; `RFM_MOVE_LOOP_CUT` and Too Long shown on its keys (hf_steplooper_8 .. _15).
 - **The musician's review of the looper and the kit (2026-11-27; remoteFM14Move `AbletonMove/hf-review-20261127`).**
   - The step looper's keys act at their release, never at the press (UX rule R2), so a group key held + the volume
     knob (touched or turned) sets the lane's level and the key does nothing (hf_steplooper_5). The action carries the
