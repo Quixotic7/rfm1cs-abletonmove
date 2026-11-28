@@ -1212,3 +1212,53 @@ int rfm_move_words(const rfm_move_t *m, char *out, int cap)
     n = snprintf(out, (size_t)cap, "%s%s%s", b, p[0] ? ", " : "", p);
     return n < cap ? n : cap - 1;
 }
+
+/* ================================================================ the page's Help panel === */
+/* (move.h rfm_move_help_ctx) the help key: a held control first (it is what the hand is on), then the layer on top,
+ * then the view; base_words' order below the holds */
+int rfm_move_help_ctx(const rfm_move_t *m, char *buf, int cap)
+{
+    static const char *const SM[] = { "", "workflow", "tempo", "groove", "layout", "keys", "arp", "recmode", "velocity",
+                                      "global" };
+    const rfm_move_seq_t *q = &m->seq;
+    char o[RFM_MOVE_HELP_MAX];
+    int t, n;
+    if (!buf || cap <= 0)
+        return 0;
+    o[0] = 0;
+    if (rfm_move_power_asked(m))
+        snprintf(o, sizeof o, "power");
+    else if (m->back_down)
+        snprintf(o, sizeof o, "back");
+    else if (rfmv_hold_shown(m, 3))
+        snprintf(o, sizeof o, "track4");
+    if (!o[0])
+        for (t = 0; t < 3; t++)
+            if (rfmv_hold_shown(m, t)) {
+                snprintf(o, sizeof o, "layout");
+                break;
+            }
+    if (o[0])
+        ;
+    else if ((m->s.mode == RFM_MOVE_MODE_SEQ && (q->mods & SEQ_M_SHIFT)) || (q->projects && m->fw.fx && m->shift_down))
+        snprintf(o, sizeof o, "shift");                 /* (rfmv_shift_icons' layer: the shortcuts' icons lit) */
+    else if (rfmv_loop_to_help(m))
+        snprintf(o, sizeof o, "steplooper");
+    else if (rfmv_st_on(m))
+        snprintf(o, sizeof o, "states");
+    else if (rfmv_fw_help_ctx(m, o, sizeof o))
+        ;
+    else if (rfmv_smp_shown(m))
+        snprintf(o, sizeof o, "sampler");
+    else if (rfmv_kit_help_ctx(m, o, sizeof o) || rfmv_loop_help_ctx(m, o, sizeof o))
+        ;
+    else if (q->smenu && !q->projects)
+        snprintf(o, sizeof o, "menu/%s", q->smenu < (int)(sizeof SM / sizeof SM[0]) ? SM[q->smenu] : "other");
+    else if (m->s.mode == RFM_MOVE_MODE_SEQ || m->s.mode == RFM_MOVE_MODE_MIDI)
+        snprintf(o, sizeof o, "%s", m->s.mode == RFM_MOVE_MODE_SEQ && q->view ? "session" : q->step_held ? "seq/step"
+                                    : q->loop_latch || (q->mods & SEQ_M_LOOP) ? "seq/loop" : "seq");
+    else
+        snprintf(o, sizeof o, "%s", rfmv_tk_mode(m) ? "fm1/takeover" : "fm1");
+    n = snprintf(buf, (size_t)cap, "%s", o);
+    return n < cap ? n : cap - 1;
+}

@@ -1461,6 +1461,78 @@ static void t_b2_countin(void)
     CHECK(rfm_move_loop_count_in(&M) == 0);
 }
 
+/* (the page's Help panel) rfm_move_help_ctx: the key for what the user is at, across the main states */
+static const char *hctx(void)
+{
+    static char b[RFM_MOVE_HELP_MAX];
+    rfm_move_help_ctx(&M, b, sizeof b);
+    return b;
+}
+#define HCTX(want) CHECKF(!strcmp(hctx(), want), "help ctx '%s', want '%s'", hctx(), want)
+static void t_help(void)
+{
+    int i;
+    char small[3];
+    fresh_caps(LCAPS);
+    HCTX("fm1");                                        /* (the FM-1 layout) */
+    CHECK(rfm_move_help_ctx(&M, small, sizeof small) == 2 && !strcmp(small, "fm"));   /* (cut to the cap) */
+    hold_track(3);
+    HCTX("track4");                                     /* (Track 4 held: its menu) */
+    step(3, 1), step(3, 0), track(3, 0);                /* (+ step 4: the step looper on, its card) */
+    HCTX("steplooper");
+    adv_ms(2000), now_ms += RFM_MOVE_DOUBLE_MS;
+    HCTX("fm1");                                        /* (the card gone: the view again) */
+    step(0, 1);
+    HCTX("steplooper");                                 /* (a key held) */
+    step(0, 0), adv_ms(2000), now_ms += RFM_MOVE_DOUBLE_MS;
+    hold_track(0);
+    HCTX("layout");                                     /* (Track 1 held: the Layout menu) */
+    track(0, 0), rest();
+    button(MR_CC_BACK, 1);
+    HCTX("back");
+    button(MR_CC_BACK, 0), rest();
+    fresh_caps(LCAPS);
+    tap_track(3), rest();                               /* (Track 4's tap: the Mixer) */
+    HCTX("fx/mixer");
+    tap_track(3), rest();                               /* (again: Routing) */
+    HCTX("fx/routing");
+    /* the Kit view: its pages, a held step, Shift */
+    fresh_caps(LCAPS);
+    hold_track(3), hit(26), track(3, 0), rest();
+    CHECK(rfm_move_kit_shown(&M));
+    HCTX("kit/samplekit");
+    for (i = 0; i < 8 && M.kit.page != RFM_MOVE_KIT_PG_WARP; i++)
+        jog(1), rest();
+    CHECK(M.kit.page == RFM_MOVE_KIT_PG_WARP);
+    HCTX("kit/warp");
+    step(2, 1);
+    HCTX("kit/step");
+    step(2, 0), rest();
+    HCTX("kit/warp");
+    button(MR_CC_SHIFT, 1);
+    HCTX("shift");                                      /* (the Shift layer: the shortcuts' icons) */
+    button(MR_CC_SHIFT, 0), rest();
+    HCTX("kit/warp");
+    button(MR_CC_SHIFT, 1), tap_step(10), button(MR_CC_SHIFT, 0), rest();
+    HCTX("menu/arp");                                   /* (Shift + step 11: the Arp menu over the kit) */
+    press(MR_CC_BACK), rest();
+    HCTX("kit/warp");
+    /* the Looper view: the grid (the Loops page), the pages */
+    looper_view();
+    HCTX("looper/grid");
+    jog(1), rest(), jog(1), rest();
+    HCTX("looper/warp");
+    jog(1), rest();
+    HCTX("looper/record");
+    button(MR_CC_COPY, 1);
+    HCTX("looper/edit");
+    button(MR_CC_COPY, 0), rest();
+    /* the projects: Track 4 double tapped */
+    fresh_caps(LCAPS);
+    tap_track(3), tap_track(3), rest();
+    HCTX("projects");
+}
+
 int main(void)
 {
     t_cap();
@@ -1481,5 +1553,6 @@ int main(void)
     t_b2_pads();
     t_b2_steploop();
     t_b2_countin();
+    t_help();
     return check_done("move_looper");
 }

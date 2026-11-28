@@ -5286,6 +5286,27 @@ int rfmv_kit_base_words(const rfm_move_t *m, char *o, int cap)
     snprintf(o, (size_t)cap, "Kit, pad %d", m->kit.cur + 1);
     return 1;
 }
+/* (the page's Help panel) rfm_move_help_ctx's keys: Copy's menu, Files (Kits, a take waiting, the slices), a held
+ * step, a recording armed or running, else the knob page */
+int rfmv_kit_help_ctx(const rfm_move_t *m, char *o, int cap)
+{
+    static const char *const PK[RFM_MOVE_KIT_PG_N] = { "samplekit", "sample", "trig", "sample2", "warp", "filter",
+                                                       "padmix", "kitmix" };
+    const rfm_move_kit_t *t = &m->kit;
+    if (!rfmv_kit_shown(m))
+        return 0;
+    if (merge_up(m))
+        snprintf(o, (size_t)cap, "kit/copy");
+    else if (t->tab || t->sl_on || t->pend_take || t->fact)
+        snprintf(o, (size_t)cap, "kit/files");
+    else if (held_step(m) >= 0)
+        snprintf(o, (size_t)cap, "kit/step");
+    else if (t->sarm || rec_running(m))
+        snprintf(o, (size_t)cap, "kit/record");
+    else
+        snprintf(o, (size_t)cap, "kit/%s", PK[t->page % RFM_MOVE_KIT_PG_N]);
+    return 1;
+}
 int rfmv_kit_pop_words(const rfm_move_t *m, char *o, int cap, uint16_t *subj, uint32_t *stamp)
 {
     const rfm_move_kit_t *t = &m->kit;

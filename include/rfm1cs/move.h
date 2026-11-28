@@ -2490,6 +2490,27 @@ int rfm_move_fw_speech(const rfm_move_t *m);           /* 1 set */
 /* what the screen shows now, in words: its base view, then ", " and its popup or selection if any (a host's "say it
  * again", the tests). Works with speech off too. Returns the length written (out NUL-terminated; cut to cap - 1) */
 int rfm_move_words(const rfm_move_t *m, char *out, int cap);
+/* (the page's Help panel) what the user is doing on the Move now, as a short stable key for the help text: a path of
+ * lower-case words, the most specific last ("kit/warp", "looper/grid", "steplooper", "shift", "fm1"). A host maps it
+ * to its help pages; an unknown key falls back to its parent ("kit/warp" -> "kit"). Cheap (no drawing, a few
+ * branches): fine every frame. The keys (speech.c rfm_move_help_ctx has the order, the most immediate first):
+ *   power                                the power button's Shut Down? asked
+ *   back, track4, layout, shift          Back held; Track 4 held (its menu); Track 1-3 held (the Layout menu); the
+ *                                        Shift layer (Shift held, or locked in the sequencer: the shortcuts' icons)
+ *   steplooper                           the step looper toggled (its card) or one of its keys held / just used
+ *   states                               the States layer
+ *   projects, firmwares, firmwares/catalog, fx/mixer, fx/routing, fx/midi, fx/audio   Track 4's layers, the lists
+ *   sampler                              the sampler app
+ *   kit/<page> (samplekit, sample, trig, sample2, warp, filter, padmix, kitmix), kit/step (a step held), kit/record
+ *                                        (Sample armed, a pad recording), kit/files (Files, Kits, a slice), kit/copy
+ *   looper/grid (the Loops page), looper/<page> (loop, warp, record, loopmix, loopermix), looper/files, looper/edit
+ *                                        (Copy, Delete held), looper/record (armed or recording too)
+ *   menu/<name> (workflow, tempo, groove, layout, keys, arp, recmode, velocity, global)   a Shift menu open
+ *   session, seq, seq/step (a step held), seq/loop (the Loop page)   the sequencer: session view, a note layout
+ *   fm1, fm1/takeover                    the FM-1 layout, a firmware's takeover
+ * Returns the length written (buf NUL-terminated; cut to cap - 1) */
+#define RFM_MOVE_HELP_MAX 32
+int rfm_move_help_ctx(const rfm_move_t *m, char *buf, int cap);
 
 /* ---- (0.6.6) MIDI from a firmware routed to other firmwares and out (the Routing page: hold a firmware's pad, tap
  * another firmware's pad or the Out pad under them). A slot's mask: bit s (0..2) its MIDI goes to firmware slot s

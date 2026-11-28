@@ -3600,6 +3600,19 @@ int rfmv_fw_say_base(const rfm_move_t *m, char *o, int cap)
     slot_words(m, f->track, o, cap);
     return 0x11 + f->track;
 }
+/* (the page's Help panel) rfm_move_help_ctx's keys for this layer, in rfmv_fw_say_base's order */
+int rfmv_fw_help_ctx(const rfm_move_t *m, char *o, int cap)
+{
+    static const char *const FXK[4] = { "fx/midi", "fx/routing", "fx/audio", "fx/mixer" };
+    const rfm_move_fw_state_t *f = &m->fw;
+    const char *k;
+    if (!m->seq.projects)
+        return 0;
+    k = f->fx ? FXK[fx_page(m) & 3] : f->track == 3 || !f->host ? "projects" : f->states ? "states"
+        : f->catalog ? "firmwares/catalog" : "firmwares";
+    snprintf(o, (size_t)cap, "%s", k);
+    return 1;
+}
 /* the selection (said when it changes, not again after a popup over it): the firmware selected, its description, a
  * focused FX slot, the module list, the Mixer's choice */
 void rfmv_fw_say_focus(const rfm_move_t *m, char *o, int cap)

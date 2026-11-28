@@ -2651,6 +2651,24 @@ int rfmv_loop_base_words(const rfm_move_t *m, char *o, int cap)
     snprintf(o, (size_t)cap, "Looper, %s %s", has_loop(CSL(m, m->loop.cur)) ? "loop" : "empty", nm);
     return 1;
 }
+/* (the page's Help panel) rfm_move_help_ctx's keys: Files, Copy / Delete held, armed or recording, else the page
+ * (the Loops page: the grid) */
+int rfmv_loop_help_ctx(const rfm_move_t *m, char *o, int cap)
+{
+    static const char *const PK[PG_N] = { "grid", "loop", "warp", "record", "loopmix", "loopermix" };
+    const rfm_move_loop_t *t = &m->loop;
+    if (!rfmv_loop_shown(m))
+        return 0;
+    if (t->br)
+        snprintf(o, (size_t)cap, "looper/files");
+    else if (t->cdown || t->ddown || (m->seq.mods & (SEQ_M_COPY | SEQ_M_DELETE)))
+        snprintf(o, (size_t)cap, "looper/edit");
+    else if (t->sarm || rec_any(m) >= 0)
+        snprintf(o, (size_t)cap, "looper/record");
+    else
+        snprintf(o, (size_t)cap, "looper/%s", PK[t->page % PG_N]);
+    return 1;
+}
 int rfmv_loop_pop_words(const rfm_move_t *m, char *o, int cap, uint16_t *subj, uint32_t *stamp)
 {
     const rfm_move_loop_t *t = &m->loop;
@@ -2841,6 +2859,17 @@ int rfmv_loop_to_steps(const rfm_move_t *m)
 {
     return rfmv_loop_cap(m) && m->loop.to_on && !rfmv_loop_active(m) && !m->seq.smenu && !m->seq.projects &&
            !(m->kit.sl_on && rfmv_kit_active(m)) && !rfmv_st_on(m) && !rfmv_smp_trim_up(m);
+}
+/* (the page's Help panel) the step looper is what the user is at: its card up (turned on), or a key held or its
+ * overlay up (a key just used) */
+int rfmv_loop_to_help(const rfm_move_t *m)
+{
+    const rfm_move_loop_t *t = &m->loop;
+    if (!rfmv_loop_cap(m))
+        return 0;
+    if (t->card_ms && t->to_on && now(m) - t->card_ms < TO_CARD_MS)
+        return 1;
+    return rfmv_loop_to_steps(m) && (t->to_down || (t->to_ms && now(m) - t->to_ms < TO_OVL_MS));
 }
 void rfmv_loop_to_set(rfm_move_t *m, int on)
 {

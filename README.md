@@ -2061,6 +2061,32 @@ replaces the pending VALUE); the core says every change. `rfm_move_words` gives 
 What the core never draws stays the host's: entering (the host names the first view; turning speech on takes the
 screen as said), states saved / loaded / deleted, leaving.
 
+## The help context (the page's Help panel, 2026-11-28)
+
+`rfm_move_help_ctx(m, buf, cap)` names what the user is doing on the Move now as a short, stable key, so a host can
+show the matching help (remoteFM14Move's page: its Help panel, the module's help.json). A path of lower-case words,
+the most specific last; a host that does not know a key uses its parent (`kit/warp` -> `kit`). It is cheap (a few
+branches, no drawing): a host may ask every frame and send it on when it changes. The most immediate thing wins:
+
+| key | when |
+|---|---|
+| `power` | the power button's Shut Down? |
+| `back`, `track4`, `layout`, `shift` | Back held; Track 4 held (its menu); Track 1-3 held (the Layout menu); the Shift layer (the shortcuts' icons lit: Shift held in the sequencer) |
+| `steplooper` | the step looper's card (turned on), or one of its keys held or just used (its overlay) |
+| `states` | the States layer |
+| `projects`, `firmwares`, `firmwares/catalog`, `fx/mixer`, `fx/routing`, `fx/midi`, `fx/audio` | Track 4's layers and the firmware lists |
+| `sampler` | the sampler app |
+| `kit/samplekit` .. `kit/kitmix` | the Kit view's knob page (`samplekit`, `sample`, `trig`, `sample2`, `warp`, `filter`, `padmix`, `kitmix`) |
+| `kit/step`, `kit/record`, `kit/files`, `kit/copy` | a step held; Sample armed or a pad recording; Files, Kits or a slice; Copy's menu |
+| `looper/grid` | the Looper view on its Loops page (the grid) |
+| `looper/loop`, `looper/warp`, `looper/record`, `looper/loopmix`, `looper/loopermix` | its other pages (`looper/record` also while armed or recording) |
+| `looper/files`, `looper/edit` | Files open; Copy or Delete held |
+| `menu/<name>` | a Shift menu: `workflow`, `tempo`, `groove`, `layout`, `keys`, `arp`, `recmode`, `velocity`, `global` |
+| `session`, `seq`, `seq/step`, `seq/loop` | session view; a note layout (the sequencer), a step held, the Loop page |
+| `fm1`, `fm1/takeover` | the FM-1 layout; a firmware's takeover |
+
+`tests/move_looper.c` (t_help) walks the main states.
+
 ## Tests
 
 ctest runs `move` (the mapping against the design's labels, every button and knob, MASTER's

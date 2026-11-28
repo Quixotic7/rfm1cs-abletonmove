@@ -5,6 +5,10 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+- **The help context (2026-11-28; README "The help context").** `rfm_move_help_ctx` names what the user is doing on
+  the Move now as a short key ("kit/warp", "looper/grid", "steplooper", "shift", "fm1" ..; unknown keys fall back to
+  their parent) for a host's help (remoteFM14Move's page: its Help panel). Cheap enough for every frame. Tested in
+  move_looper (t_help).
 - **Vertical lanes (the owner's pick, variant A, 2026-11-28; README "Vertical lanes").** The Looper view in session
   view's shape: pad columns 1-4 lanes 1-4, column 8 the scene pads (Shift: its loops stop; Delete, Copy), rows the
   scenes four at a time (Up / Down), Left / Right a lane; odd steps 1-7 choose a lane (held + the volume knob: its

@@ -304,6 +304,8 @@ int rfmv_fw_filter_text(const rfm_move_t *m, int step, char name[24], const char
 /* (0.6.0) the projects view's words (speech.c): the base (its subject, 0 not the view), the selection, a popup (1 up) */
 int rfmv_fw_say_base(const rfm_move_t *m, char *o, int cap);
 void rfmv_fw_say_focus(const rfm_move_t *m, char *o, int cap);
+/* (the page's Help panel, rfm_move_help_ctx) each layer's help key: written into o, 1; 0 not its screen */
+int rfmv_fw_help_ctx(const rfm_move_t *m, char *o, int cap);
 int rfmv_fw_say_pop(const rfm_move_t *m, char *o, int cap);
 
 /* ---- speech.c (0.6.0): the words said when the screen changes (called last by the calls that change it) */
@@ -512,6 +514,7 @@ int rfmv_kit_check(const uint8_t *p, int ver);          /* .. 0 valid (version 1
 void rfmv_kit_read(rfm_move_t *m, const uint8_t *p, int ver);
 void rfmv_kit_loaded_project(rfm_move_t *m);            /* .. loaded or made: the host told */
 int rfmv_kit_base_words(const rfm_move_t *m, char *o, int cap);   /* (speech) */
+int rfmv_kit_help_ctx(const rfm_move_t *m, char *o, int cap);   /* (rfm_move_help_ctx) */
 int rfmv_kit_pop_words(const rfm_move_t *m, char *o, int cap, uint16_t *subj, uint32_t *stamp);
 /* (pages v2) the Kit view's Trig page shows (the sequencer's TRIG page for the chosen pad's track): its first held
  * step 0..15, -1 none held; -2 not on it (screen.c's TRIG popup) */
@@ -549,6 +552,7 @@ void rfmv_loop_drop_live(rfm_move_t *m);                /* (hf_looper_10) before
                                                          * overdubs cancelled at the host */
 void rfmv_loop_loaded_project(rfm_move_t *m);           /* .. loaded or made: the host told */
 int rfmv_loop_base_words(const rfm_move_t *m, char *o, int cap);   /* (speech) */
+int rfmv_loop_help_ctx(const rfm_move_t *m, char *o, int cap);   /* (rfm_move_help_ctx) */
 int rfmv_loop_pop_words(const rfm_move_t *m, char *o, int cap, uint16_t *subj, uint32_t *stamp);
 void rfmv_loop_mix_turn(rfm_move_t *m, int par, int d); /* (fw.c) the Mixer's Loops strip: a value (RFM_MOVE_MIXP_*) */
 /* (sampler.c) the sampler's Loops tab: its screen under the tabs line, the jog's turn (1 taken; d past the first slot:
@@ -579,6 +583,7 @@ int rfmv_loop_to_screen(const rfm_move_t *m, mr_canvas_t *cv);   /* its card / o
 int rfmv_loop_to_timed(const rfm_move_t *m);
 void rfmv_loop_to_set(rfm_move_t *m, int on);           /* on / off (its card) */
 int rfmv_loop_to_steps(const rfm_move_t *m);            /* 1: the step keys are the takeover's now */
+int rfmv_loop_to_help(const rfm_move_t *m);             /* (rfm_move_help_ctx) its card up, or a key held / just used */
 /* (seq_ui.c) the TRIG page's knob k turned d on the held steps (bits of the page shown) of clip, or (none held) the
  * selected track's defaults for new steps: its popup, as a firmware track's */
 void rfmv_seq_trig_knob(rfm_move_t *m, int clip, int k, int d, uint16_t held);
