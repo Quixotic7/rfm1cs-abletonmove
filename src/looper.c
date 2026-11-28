@@ -33,11 +33,12 @@ typedef rfmv_rgb_t rgb_t;
 
 static const rgb_t LOOPC = { 0, 210, 190 };             /* the looper's colour (card lp_colour: teal) */
 static const rgb_t LGREEN = { 0, 255, 60 };             /* (the scenes' steps: playing green) */
-/* (2026-11-27, the musician's review hf_cross_5) a lane's colour, everywhere a lane shows (the grid's rows, the step
- * looper's groups, the Record page's knobs): the Track button beside its row (lane 1 the top row, beside Track 1):
- * lanes 1..3 the slots' orange, blue, yellow, lane 4 Track 4's teal in the Looper view. So a colour means one thing:
- * the Track buttons are the legend, nothing collides with them; neighbours stay apart for colour-blind players */
-static rgb_t lane_rgb(int l) { return l >= 0 && l < 3 ? RFMV_SLOT_RGB[l] : LOOPC; }
+/* (2026-11-27, the musician's review hf_cross_5; 2026-11-28, vertical lanes, variant A, the owner's pick) a lane's
+ * colour, everywhere a lane shows (the grid's columns, the step looper's groups, the lane knobs): the step looper's
+ * Okabe-Ito (blue, orange, bluish green, reddish purple: neighbours far apart for colour-blind players). The lanes are
+ * columns now, not beside the Track buttons, so batch 2's "the Track beside the row" gave way to the design's */
+static const rgb_t LANE_RGB[RFM_MOVE_LOOP_LANES] = { { 0, 114, 178 }, { 230, 159, 0 }, { 0, 158, 115 }, { 204, 121, 167 } };
+static rgb_t lane_rgb(int l) { return LANE_RGB[l & (RFM_MOVE_LOOP_LANES - 1)]; }
 #define LANES RFM_MOVE_LOOP_LANES
 #define SCENES RFM_MOVE_LOOP_SCENES
 #define NSLOT RFM_MOVE_LOOP_SLOTS
@@ -141,8 +142,19 @@ static rfm_move_loop_slot_t *SL(rfm_move_t *m, int s) { return &m->loop.slot[s &
 static const rfm_move_loop_slot_t *CSL(const rfm_move_t *m, int s) { return &m->loop.slot[s & (NSLOT - 1)]; }
 static int lane_of(int s) { return s / SCENES; }
 static int scene_of(int s) { return s % SCENES; }
-static int pad_of(int s) { return (LANES - 1 - lane_of(s)) * 8 + scene_of(s); }   /* lane 1 the top row */
-static int slot_of_pad(int p) { return (LANES - 1 - p / 8) * SCENES + p % 8; }
+/* (2026-11-28, the owner's pick: vertical lanes, variant A, as session view) the pads' columns 1-4 are lanes 1-4 (lane
+ * 1 left), 5-7 dark and dead, 8 the scene pads; the rows scenes, four in view (bank: 1-4 or 5-8; Up / Down), the top
+ * row the first. A pad's row from the top: 3 - p / 8 (the Move's pad 0 bottom left) */
+#define BANK 4
+#define SCOL 7                                          /* the scene pads' column */
+static int pad_row(int p) { return 3 - p / 8; }
+static int pad_of_b(int s, int bank)                    /* a slot's pad, -1 out of view */
+{
+    return scene_of(s) / BANK != bank ? -1 : (3 - scene_of(s) % BANK) * 8 + lane_of(s);
+}
+static int slot_of_pad_b(int p, int bank) { return p % 8 < LANES ? (p % 8) * SCENES + bank * BANK + pad_row(p) : -1; }
+#define pad_of(s) pad_of_b((s), m->loop.bank)
+#define slot_of_pad(p) slot_of_pad_b((p), m->loop.bank)
 static int has_loop(const rfm_move_loop_slot_t *d) { return d->path[0] != 0; }
 static void touched(rfm_move_t *m) { LP(m)->chg_ms = now(m); }
 int rfmv_loop_active(const rfm_move_t *m)
@@ -502,6 +514,7 @@ static void live_reset(rfm_move_t *m)                   /* what was asked or hel
         t->ask[l] = -1;
     memset(t->rs, 0, sizeof t->rs);
     t->st_ok = 0, t->copy_src = -1, t->tap_slot = -1, t->kpop = -1, t->lvl = 0, t->pend = 0, t->sarm = 0, t->pend_take = 0;
+    t->scopy = -1;
     t->und = 0, t->und_rec = 0;
     if (t->br)
         rfmv_kit_lbr_close(m);
@@ -621,6 +634,7 @@ static void choose(rfm_move_t *m, int s, int page_follows)
     (void)page_follows;                                 /* (round 2, the owner's: the page stays; an empty slot's Loop
                                                          * page shows it empty) */
     t->cur = (uint8_t)(s & (NSLOT - 1));
+    t->bank = (uint8_t)(scene_of(t->cur) / BANK);       /* (vertical lanes: its scenes in view) */
     rfmv_seq_dirty(m);
     touched(m);
 }
@@ -858,7 +872,7 @@ static int held_slot(const rfm_move_t *m)               /* a slot's pad held (th
     int p, best = -1;
     uint32_t at = 0;
     for (p = 0; p < 32; p++)
-        if ((t->down >> p & 1) && (best < 0 || t->pad_ms[p] - at < 0x80000000u))
+        if ((t->down >> p & 1) && p % 8 < LANES && (best < 0 || t->pad_ms[p] - at < 0x80000000u))
             best = p, at = t->pad_ms[p];
     return best < 0 ? -1 : slot_of_pad(best);
 }
@@ -910,6 +924,63 @@ static void pad_press(rfm_move_t *m, int p, int s)
     }
     touched(m);
 }
+/* (vertical lanes) column 8, the scene pads, as session view's: a tap plays the row in every lane at the launch time
+ * (a lane with none there stops; stopped: the transport starts), a double click now; Shift + it: that scene's loops
+ * stop (double: now); Delete held + it: the scene emptied; Copy held + it, then another: copied there (one Undo) */
+static void scene_pad(rfm_move_t *m, int sc_)
+{
+    rfm_move_loop_t *t = LP(m);
+    rfm_move_seq_t *q = &m->seq;
+    int l;
+    if (q->mods & SEQ_M_DELETE) {
+        q->mods_used |= SEQ_M_DELETE;
+        scene_delete(m, sc_);
+        return;
+    }
+    if (q->mods & SEQ_M_COPY) {
+        q->mods_used |= SEQ_M_COPY;
+        if (t->scopy < 0)
+            t->scopy = (int8_t)sc_;
+        else if (t->scopy != sc_) {
+            int sl[LANES], n = 0;
+            char w[16];
+            for (l = 0; l < LANES; l++)
+                if (has_loop(CSL(m, l * SCENES + t->scopy)) && !rec_state(m, l * SCENES + sc_))
+                    sl[n++] = l * SCENES + sc_;
+            if (n) {
+                undo_keep(m, sl, n, "Scene");
+                for (l = 0; l < n; l++) {
+                    const int to = sl[l], from = lane_of(to) * SCENES + t->scopy;
+                    int p;
+                    t->slot[to] = t->slot[from];
+                    act(m, RFM_MOVE_ACT_LOOP_COPY, to, 0, 0, 0, 0, (uint32_t)from, NULL);
+                    for (p = 0; p < RFM_MOVE_LOOP_P_N; p++)
+                        send_set(m, to, p);
+                }
+                rfmv_seq_dirty(m);
+                snprintf(w, sizeof w, "%d>%d", t->scopy + 1, sc_ + 1);
+                msg(m, "Copied", w);
+            }
+        }
+        touched(m);
+        return;
+    }
+    if (t->mdown) {                                     /* (Mute + a scene: nothing) */
+        t->mdown = 2;
+        return;
+    }
+    if (q->mods & SEQ_M_SHIFT) {                        /* (session view's Shift + a scene: its loops stop) */
+        const int d = dbl(m, 88 + sc_, 5);
+        q->mods_used |= SEQ_M_SHIFT;
+        for (l = 0; l < LANES; l++)
+            if (lane_play(m, l) == sc_ || lane_next(m, l) == sc_)
+                stop_lane(m, l, d);
+        tap_mark(m, 88 + sc_, 5, d);
+        touched(m);
+        return;
+    }
+    scene_tap(m, sc_);
+}
 static void pad_down(rfm_move_t *m, int p)
 {
     rfm_move_loop_t *t = LP(m);
@@ -919,6 +990,13 @@ static void pad_down(rfm_move_t *m, int p)
     t->down |= 1u << p;
     t->pad_ms[p] = at;
     t->msg_ms = 0;
+    if (p % 8 == SCOL) {                                /* (vertical lanes) the scene pads */
+        if (!t->br && !t->pend_take && !t->sarm)
+            scene_pad(m, t->bank * BANK + pad_row(p));
+        return;
+    }
+    if (s < 0)
+        return;                                         /* (columns 5-7: dark and dead) */
     if (t->br) {                                        /* (round 2) the browser open: a pad chooses where it loads */
         choose(m, s, 0), touched(m);
         return;
@@ -966,32 +1044,12 @@ static void pad_down(rfm_move_t *m, int p)
         mute_flip(m, s);
         return;
     }
-    if (t->ldown) {                                     /* Loop held + a pad: chosen, silent */
-        t->ldown = 2;
-        choose(m, s, 1);
-        return;
-    }
     if (q->mods & SEQ_M_SHIFT) {                        /* (hf_cross_4, the owner's "keep shift + pad to select
                                                          * silently": as the kit's and session view's; it was lp_scene
                                                          * b, the column's scene) Shift + a pad: chosen, nothing plays */
         q->mods_used |= SEQ_M_SHIFT;
         choose(m, s, 1);
         return;
-    }
-    if (lane_of(s) > 0) {                               /* (lp_scene c) a slide down the column: the pad above pressed
-                                                         * just now (held, or let go a moment ago) */
-        const int pa = p + 8;
-        const int above = (t->down >> pa & 1) || at - t->up_ms[pa] < 80u;
-        if (above && at - t->pad_ms[pa] < RFM_MOVE_LOOP_SLIDE_MS && t->pad_ms[pa]) {
-            const int sa = slot_of_pad(pa);
-            if (rec_state(m, sa) == RFM_MOVE_LOOP_RS_ARMED && t->und_rec == sa + 1)
-                rec_cancel(m, sa);                      /* (the first pad's tap armed it: the slide's scene instead) */
-            t->pend &= ~(1u << pa);                     /* (its launch at the release: the scene's instead) */
-            if (!(t->tap_kind == 3 && t->tap_slot == 64 + scene_of(s) && at - t->tap_ms < RFM_MOVE_LOOP_SLIDE_MS))
-                scene_launch(m, scene_of(s), 0), tap_mark(m, 64 + scene_of(s), 3, 0);
-            choose(m, s, 0);
-            return;
-        }
     }
     pad_press(m, p, s);
 }
@@ -1005,17 +1063,29 @@ static void pad_up(rfm_move_t *m, int p)
                                                          * the launch time from its press (held long: from now) */
         const int s = slot_of_pad(p);
         t->pend &= ~(1u << p);
-        if (has_loop(CSL(m, s)) && !rec_state(m, s)) {
+        if (s >= 0 && has_loop(CSL(m, s)) && !rec_state(m, s)) {
             t->act_ago = (uint16_t)(held < RFM_MOVE_SEQ_HOLD_MS ? held : 0);
             launch(m, s, 0);
             t->act_ago = 0;
         }
     }
 }
+/* (vertical lanes, as session view's steps under its columns) the odd steps 1, 3, 5, 7 choose lane 1-4 (its loop
+ * playing, else its last, else the chosen scene; held + the volume knob: its level), the even ones 2, 4, 6, 8 stop it
+ * at the launch time (a double click: now); 9-15 dark and dead; step 16 stops every lane */
+static int lane_held(const rfm_move_t *m)              /* an odd step held: its lane, -1 */
+{
+    int l;
+    for (l = 0; l < LANES; l++)
+        if (m->loop.st_down >> (2 * l) & 1)
+            return l;
+    return -1;
+}
 static void step_down(rfm_move_t *m, int i)
 {
+    rfm_move_loop_t *t = LP(m);
     rfm_move_seq_t *q = &m->seq;
-    LP(m)->st_down |= (uint16_t)(1u << i);
+    t->st_down |= (uint16_t)(1u << i);
     if (i == 15) {                                      /* step 16: stop all (at the bar; a double click: now) */
         const int d = dbl(m, 80, 3);
         if (q->mods & SEQ_M_DELETE)
@@ -1024,16 +1094,23 @@ static void step_down(rfm_move_t *m, int i)
         tap_mark(m, 80, 3, d);
         return;
     }
-    if (i % 2)
-        return;                                         /* (the even steps: dark, dead) */
-    if (q->mods & SEQ_M_DELETE) {                       /* Delete + a scene's step: the scene cleared */
-        q->mods_used |= SEQ_M_DELETE;
-        scene_delete(m, i / 2);
+    if (i >= 2 * LANES || (q->mods & SEQ_M_DELETE))
+        return;                                         /* (9-15: dark, dead) */
+    if (i % 2) {                                        /* (an even step: the lane stops) */
+        const int l = i / 2, d = dbl(m, 96 + l, 6);
+        if (lane_play(m, l) >= 0 || lane_next(m, l) >= 0)
+            stop_lane(m, l, d);
+        tap_mark(m, 96 + l, 6, d);
+        touched(m);
         return;
     }
-    scene_tap(m, i / 2);
+    {                                                   /* (an odd step: the lane chosen) */
+        const int l = i / 2, pl = lane_play(m, l);
+        const int sc_ = pl >= 0 ? pl : t->to_last[l] ? t->to_last[l] - 1 : scene_of(t->cur);
+        choose(m, l * SCENES + sc_, 1);
+        t->bank = (uint8_t)(sc_ / BANK);
+    }
 }
-
 /* ================================================================ the knobs === */
 static int knob_job(const rfm_move_t *m, int k)
 {
@@ -1390,8 +1467,8 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
     const int i = ev->index;
     if (!rfmv_loop_cap(m))
         return 0;
-    if (t->copy_src >= 0 && !(q->mods & SEQ_M_COPY))
-        t->copy_src = -1;                               /* (Copy let go: its source too) */
+    if ((t->copy_src >= 0 || t->scopy >= 0) && !(q->mods & SEQ_M_COPY))
+        t->copy_src = -1, t->scopy = -1;                /* (Copy let go: its source too) */
     /* the releases of what the looper took, wherever it is now */
     if (ev->type == MR_EV_PAD && !ev->value && i >= 0 && i < 32 && (t->down >> i & 1)) {
         pad_up(m, i);
@@ -1435,6 +1512,14 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
         step_down(m, i);
         return 1;
     case MR_EV_KNOB:
+        if (i == 8 && lane_held(m) >= 0 && ev->value && !q->smenu) {   /* (vertical lanes) a lane's step held + the
+                                                         * volume knob: its level (as session view's select step) */
+            const int l = lane_held(m);
+            t->lvl_lane = (uint8_t)l;
+            lvl_show(m, 3, 0);
+            level_set(m, KL_LVL0 + l, rfmv_lvl_step(t->lane[l][RFM_MOVE_LOOP_L_LEVEL], ev->value));
+            return 1;
+        }
         if (i == 8 && held_slot(m) >= 0 && ev->value && !q->smenu) {   /* a slot held + the volume knob: its level */
             const int s = held_slot(m);
             t->pend &= ~t->down;                        /* (hf_looper_5: the hold was for its level: nothing launched) */
@@ -1450,6 +1535,11 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
         knob_turn(m, i, ev->value);
         return 1;
     case MR_EV_TOUCH:
+        if (i == 8 && ev->value && lane_held(m) >= 0 && !q->smenu) {
+            t->lvl_lane = (uint8_t)lane_held(m);
+            lvl_show(m, 3, 1);
+            return 1;
+        }
         if (i == 8 && ev->value && held_slot(m) >= 0 && !q->smenu && has_loop(CSL(m, held_slot(m)))) {
             t->pend &= ~t->down;
             choose(m, held_slot(m), 0);
@@ -1502,7 +1592,8 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
             undo(m);
             return 1;
         }
-        if (i == MR_CC_LOOP && !(q->mods & SEQ_M_SHIFT)) {   /* Loop held: a pad chosen without playing */
+        if (i == MR_CC_LOOP && !(q->mods & SEQ_M_SHIFT)) {   /* (vertical lanes: Loop + a pad is gone; Loop is dark
+                                                         * and dead here, the sequencer's loop layer does not open) */
             t->ldown = 1;
             return 1;
         }
@@ -1514,10 +1605,13 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
             !q->step_held) {                            /* the arrows: the chosen slot, silent */
             const int l = lane_of(t->cur), s = scene_of(t->cur);
             t->adown = 1;
-            if (i == MR_CC_LEFT || i == MR_CC_RIGHT)
-                choose(m, l * SCENES + clampi(s + (i == MR_CC_RIGHT ? 1 : -1), 0, SCENES - 1), 1);
-            else
-                choose(m, clampi(l + (i == MR_CC_DOWN ? 1 : -1), 0, LANES - 1) * SCENES + s, 1);
+            if (i == MR_CC_LEFT || i == MR_CC_RIGHT)        /* (vertical lanes: a lane left / right) */
+                choose(m, clampi(l + (i == MR_CC_RIGHT ? 1 : -1), 0, LANES - 1) * SCENES + s, 1);
+            else {                                      /* (Up / Down: scenes 1-4 / 5-8 in view, the chosen slot's
+                                                         * row kept) */
+                t->bank = (uint8_t)(i == MR_CC_DOWN ? 1 : 0);
+                choose(m, l * SCENES + t->bank * BANK + s % BANK, 1);
+            }
             t->msg_ms = 0, t->kpop = -1;
             return 1;
         }
@@ -1530,8 +1624,8 @@ static void to_poll(rfm_move_t *m);
 void rfmv_loop_poll(rfm_move_t *m)
 {
     rfm_move_loop_t *t = LP(m);
-    if (t->copy_src >= 0 && !(m->seq.mods & SEQ_M_COPY))
-        t->copy_src = -1;
+    if ((t->copy_src >= 0 || t->scopy >= 0) && !(m->seq.mods & SEQ_M_COPY))
+        t->copy_src = -1, t->scopy = -1;
     if (t->br && !rfmv_loop_active(m))
         rfmv_kit_lbr_close(m), t->br = 0;
     if (t->br)
@@ -1740,6 +1834,8 @@ static int cin_beat(const rfm_move_t *m)                /* the count-in: its bea
 }
 /* ================================================================ the lights === */
 static int blink(const rfm_move_t *m, uint32_t per) { return now(m) % per < per / 2; }
+/* (vertical lanes, as session view's clips) a loop dim in its lane's colour; playing green, lined up blinking green,
+ * stopping blinking in its lane's colour; armed blinking red, recording red; muted grey */
 static rgb_t slot_rgb(const rfm_move_t *m, int s)
 {
     const rfm_move_loop_slot_t *d = CSL(m, s);
@@ -1751,26 +1847,45 @@ static rgb_t slot_rgb(const rfm_move_t *m, int s)
         return RFMV_RED;
     if (!has_loop(d))
         return RFMV_OFF;
-    if (lane_play(m, l) == scene_of(s)) {               /* (hf_cross_5: the lane's colour, full while it plays) */
+    if (lane_play(m, l) == scene_of(s)) {
         const int nx = lane_next(m, l);
         if (nx >= 0 && nx != scene_of(s))
-            return blink(m, 400) ? sc(lc, 200) : sc(lc, 30);   /* (about to stop) */
-        return d->v[RFM_MOVE_LOOP_P_MUTE] ? sc(RFMV_WHITE, 110) : lc;
+            return blink(m, 400) ? sc(lc, 205) : sc(lc, 40);   /* (about to stop) */
+        return d->v[RFM_MOVE_LOOP_P_MUTE] ? sc(RFMV_WHITE, 110) : LGREEN;
     }
     if (lane_next(m, l) == scene_of(s))
-        return blink(m, 400) ? lc : sc(lc, 40);         /* (lined up) */
-    return d->v[RFM_MOVE_LOOP_P_MUTE] ? sc(RFMV_WHITE, 40) : sc(lc, 70);
+        return blink(m, 400) ? LGREEN : sc(LGREEN, 160);   /* (lined up) */
+    return d->v[RFM_MOVE_LOOP_P_MUTE] ? sc(RFMV_WHITE, 40) : sc(lc, 90);
+}
+/* a scene's row: whether some lane has a loop there, every such lane plays it, some lane waits for it */
+static void scene_state(const rfm_move_t *m, int sc_, int *clips, int *all, int *wait)
+{
+    int l;
+    *clips = 0, *all = 1, *wait = 0;
+    for (l = 0; l < LANES; l++) {
+        const int has = has_loop(CSL(m, l * SCENES + sc_));
+        *clips |= has;
+        if (has && lane_play(m, l) != sc_)
+            *all = 0;
+        if (lane_next(m, l) == sc_ && lane_play(m, l) != sc_)
+            *wait = 1;
+    }
+    *all = *all && *clips;
 }
 void rfmv_loop_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t wv[13])
 {
     const rfm_move_loop_t *t = &m->loop;
     const rfm_move_seq_t *q = &m->seq;
-    int i, s;
+    int i, s, r;
     if (!rfmv_loop_active(m))
         return;
+    for (i = 0; i < 32; i++)
+        c[L_PAD0 + i] = RFMV_OFF;                       /* (columns 5-7: dark and dead) */
     for (s = 0; s < NSLOT; s++) {
         rgb_t v = slot_rgb(m, s);
         const int busy = rec_state(m, s) || lane_play(m, lane_of(s)) == scene_of(s) || lane_next(m, lane_of(s)) == scene_of(s);
+        if (pad_of(s) < 0)
+            continue;                                   /* (the other scenes' bank) */
         if (s == t->cur && !busy && t->copy_src < 0)
             v = RFMV_WHITE;                             /* (the chosen slot; playing or waiting: its state shows) */
         if (s == t->copy_src)
@@ -1779,19 +1894,33 @@ void rfmv_loop_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t wv[13])
             v = blink(m, 400) ? sc(RFMV_WHITE, 200) : v;
         if (t->sarm && !rec_state(m, s) && !blink(m, 600))
             v = sc(RFMV_RED, has_loop(CSL(m, s)) ? 90 : 40);   /* (hf_cross_3: Sample armed: every slot pulses red) */
+        if (t->down >> pad_of(s) & 1)
+            v = RFMV_WHITE;
         c[L_PAD0 + pad_of(s)] = v;
     }
+    for (r = 0; r < BANK; r++) {                        /* (column 8: the scenes, session view's green) */
+        const int sc_ = t->bank * BANK + r, p = (3 - r) * 8 + SCOL;
+        int clips, all, wait;
+        rgb_t v;
+        scene_state(m, sc_, &clips, &all, &wait);
+        v = wait ? (blink(m, 400) ? LGREEN : sc(LGREEN, 160)) : all ? LGREEN : clips ? sc(LGREEN, 77) : sc(LGREEN, 20);
+        if (t->scopy == sc_)
+            v = blink(m, 400) ? sc(RFMV_WHITE, 160) : sc(RFMV_WHITE, 40);
+        if (t->down >> p & 1)
+            v = RFMV_WHITE;
+        c[L_PAD0 + p] = v;
+    }
     if (!(q->mods & (SEQ_M_SHIFT | SEQ_M_COPY))) {
-        for (i = 0; i < 16; i++) {
+        for (i = 0; i < 16; i++) {                      /* (session view's: odd the lane (its colour, chosen white),
+                                                         * even its stop (dim red while it plays), 16 stop all) */
+            const int l = i / 2;
             rgb_t v = RFMV_OFF;
             if (i == 15)
-                v = sc(RFMV_RED, 140);
-            else if (!(i % 2)) {
-                int pl = 0, nx = 0, l;
-                for (l = 0; l < LANES; l++)
-                    pl |= lane_play(m, l) == i / 2, nx |= lane_next(m, l) == i / 2;
-                v = nx ? (blink(m, 400) ? LGREEN : sc(LGREEN, 40)) : pl ? LGREEN : sc(RFMV_WHITE, 50);
-            }
+                v = sc(RFMV_RED, 122);
+            else if (i < 2 * LANES && !(i % 2))
+                v = lane_of(t->cur) == l ? RFMV_WHITE : sc(lane_rgb(l), 154);
+            else if (i < 2 * LANES && (lane_play(m, l) >= 0 || (lane_next(m, l) >= 0 && lane_next(m, l) != STOP)))
+                v = sc(RFMV_RED, 122);
             if (t->st_down >> i & 1)
                 v = RFMV_WHITE;
             if (cin_beat(m) >= 0)                       /* (round 2) the count-in: a step a beat to go, red */
@@ -1808,9 +1937,10 @@ void rfmv_loop_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t wv[13])
     wv[W_COPY] = wv[W_COPY] > 60 ? wv[W_COPY] : 60;
     wv[W_DELETE] = wv[W_DELETE] > 60 ? wv[W_DELETE] : 60;
     wv[W_UNDO] = t->und ? 100 : wv[W_UNDO];
-    wv[W_LOOP] = t->ldown ? 127 : 60;
+    wv[W_LOOP] = 0;                                     /* (vertical lanes: Loop has no job here: dark, dead) */
     wv[W_MUTE] = t->mdown ? 127 : 60;
-    wv[W_LEFT] = wv[W_RIGHT] = wv[W_UP] = wv[W_DOWN] = 60;
+    wv[W_LEFT] = wv[W_RIGHT] = 60;
+    wv[W_UP] = t->bank ? 60 : 20, wv[W_DOWN] = t->bank ? 20 : 60;   /* (the other bank's way lit) */
 }
 void rfmv_loop_leds_w(const rfm_move_t *m, uint8_t w[RFM_MOVE_NLEDS][3])
 {
@@ -1819,8 +1949,7 @@ void rfmv_loop_leds_w(const rfm_move_t *m, uint8_t w[RFM_MOVE_NLEDS][3])
         return;
     if (!m->track_held)
         w[L_TRACK0 + 3][0] = LOOPC.r, w[L_TRACK0 + 3][1] = LOOPC.g, w[L_TRACK0 + 3][2] = LOOPC.b;
-    if (!(m->seq.mods & (SEQ_M_SHIFT | SEQ_M_COPY)))
-        w[L_ICON0 + 15][0] = 127;                       /* (step 16 Stop All: a function, its icon lit) */
+    /* (vertical lanes: the steps' icons dark, as session view's) */
     if (m->smp.open)
         return;
     {
@@ -1878,12 +2007,13 @@ static void page_switch(const rfm_move_t *m, mr_canvas_t *cv)
 static void locator(const rfm_move_t *m, mr_canvas_t *cv, int x0, int y0, int cs)
 {
     int s;
-    for (s = 0; s < NSLOT; s++) {
-        const int x = x0 + scene_of(s) * 4, y = y0 + lane_of(s) * 3;
+    for (s = 0; s < NSLOT; s++) {                       /* (vertical lanes: a lane a column of 8, cells 6 x 1, 2 px apart;
+                                                         * the chosen solid, a loop its middle) */
+        const int x = x0 + lane_of(s) * 8, y = y0 + scene_of(s) * 2;
         if (s == cs)
-            v2_R(cv, x, y, 3, 2, 1);
+            v2_R(cv, x, y, 6, 1, 1);
         else if (has_loop(CSL(m, s)))
-            v2_px(cv, x + 1, y, 1), v2_px(cv, x + 1, y + 1, 1);
+            v2_R(cv, x + 2, y, 2, 1, 1);
     }
 }
 static void bars_row(mr_canvas_t *cv, int x0, int w, int y, int h, int n, int k)
@@ -1925,75 +2055,94 @@ static int bars_of_len(const rfm_move_loop_slot_t *d)
     const int st = d->v[RFM_MOVE_LOOP_P_LENGTH];
     return st >= RFM_MOVE_LOOP_STEPS ? (st + RFM_MOVE_LOOP_STEPS - 1) / RFM_MOVE_LOOP_STEPS : 1;
 }
-/* (hf_looper_12) a row's start on the Loops page: the lane's mark (four cells stacked, its own filled: a lane tick, not
- * a digit) and, when sc >= 0, the scene as a place in a row of eight (its cell a block; hollow: lined up) */
-static void lane_mark(mr_canvas_t *cv, int l, int y)
+/* ---- (2026-11-28, vertical lanes, the design's A1 / A3: AbletonMove/looper-design-r2, make_looper_vertical.py,
+ * drawn pixel for pixel as it) the Loops page: a lane a column (its scene on top at 2x, its loop a box filling down as it
+ * plays, its bars as ticks), the scene column at the right (the scenes in view, the one every lane plays underlined,
+ * the one lined up in a dashed box, the other bank's way as ^ / v). Batch 2's lane marks (hf_looper_12) gave way to it:
+ * a column is its lane by its place, the scene is the number on top */
+static void ctext(mr_canvas_t *cv, int cx, int y, const char *t, int k) { v2_T(cv, cx - v2_tw(t, k) / 2, y, t, k, 1); }
+static void dashrect(mr_canvas_t *cv, int x, int y, int w, int h)   /* (the mock's: an edge pixel off where (i + j) / 2
+                                                         * is odd) */
 {
-    int k;
-    for (k = 0; k < LANES; k++)
-        if (k == l)
-            v2_R(cv, 0, y + 2 + 3 * k, 3, 2, 1);
-        else
-            v2_px(cv, 1, y + 2 + 3 * k, 1);
+    int i, j;
+    for (i = 0; i < w; i++)
+        for (j = 0; j < h; j++)
+            if ((i == 0 || i == w - 1 || j == 0 || j == h - 1) && !(((i + j) / 2) % 2))
+                v2_px(cv, x + i, y + j, 1);
 }
-static void scene_place(mr_canvas_t *cv, int sc_, int y, int hollow)
-{
-    int i;
-    for (i = 0; i < SCENES; i++)
-        v2_px(cv, 6 + 2 * i, y + 7, 1);
-    if (sc_ < 0 || sc_ >= SCENES)
-        return;
-    if (hollow)
-        v2_R(cv, 5 + 2 * sc_, y + 3, 3, 1, 1), v2_R(cv, 5 + 2 * sc_, y + 11, 3, 1, 1);
-    else
-        v2_R(cv, 5 + 2 * sc_, y + 3, 3, 9, 1);
-}
-/* the Loops page: a lane a row (16 px) */
-static void lanes_page(const rfm_move_t *m, mr_canvas_t *cv)
+static void lane_col(const rfm_move_t *m, mr_canvas_t *cv, int l, int x, int w)
 {
     const rfm_move_loop_t *t = &m->loop;
-    int l, i;
-    for (l = 0; l < LANES; l++) {
-        const int y = l * 16, x0 = 24, w = 104, pl = lane_play(m, l), nx = lane_next(m, l);
-        int rs = -1, s;
-        lane_mark(cv, l, y);
-        for (s = l * SCENES; s < (l + 1) * SCENES; s++)
-            if (rec_state(m, s) == RFM_MOVE_LOOP_RS_RECORDING || rec_state(m, s) == RFM_MOVE_LOOP_RS_ENDING)
-                rs = s;
-        if (rs >= 0) {                                  /* recording: the dot, the wave growing over the bar */
-            const int npk = t->st_ok ? t->st.npk : 0, fill = npk * w / RFM_MOVE_LOOP_RPEAKS;
-            ic(cv, I_DOT, 8, y + 2, 1);
-            for (i = 0; i < npk; i++) {
-                const int x = x0 + i * w / RFM_MOVE_LOOP_RPEAKS, a = 1 + t->st.pk[i] * 5 / 255;
-                v2_R(cv, x, y + 7 - a, 1, a * 2, 1);
-            }
-            v2_dotH(cv, x0 + fill, y + 7, w - fill);
-            continue;
+    const int top = 18, h = 64 - top - 1, pl = lane_play(m, l), nx = lane_next(m, l);
+    int any = 0, s, k;
+    char lab[4];
+    for (s = l * SCENES; s < (l + 1) * SCENES; s++)
+        any |= has_loop(CSL(m, s));
+    if (nx >= 0 && nx != pl) {                          /* waiting: the scene it goes to (a stop: "-"), dashed, the
+                                                         * beats gone filled */
+        const int b = running(m) && t->st_ok ? t->st.beat : -1;
+        snprintf(lab, sizeof lab, nx == STOP ? "-" : "%d", nx + 1);
+        ctext(cv, x + w / 2, 2, lab, 2);
+        dashrect(cv, x, top, w, h);
+        for (k = 1; k < 4; k++) {
+            if (k <= b + 1)
+                v2_R(cv, x + 4, top + 4 + (k - 1) * 6, w - 8, 3, 1);
+            else
+                v2_O(cv, x + 4, top + 4 + (k - 1) * 6, w - 8, 3, 1);
         }
-        if (nx >= 0 && nx != pl) {                      /* waiting: the scene it goes to (hollow; a stop: none), dashed,
-                                                         * the beats */
-            scene_place(cv, nx == STOP ? -1 : nx, y, 1);
-            v2_dashO(cv, x0, y + 2, w - 2, 11);
-            for (i = 0; i < 4; i++)
-                v2_R(cv, x0 + 8 + i * 8, y + 6, 4, 3, running(m) && i <= (t->st_ok ? t->st.beat : 0) ? 1 : 0);
-            continue;
-        }
-        if (pl < 0) {                                   /* stopped: a line */
-            scene_place(cv, -1, y, 0);
-            v2_dotH(cv, x0, y + 7, w);
-            continue;
-        }
-        {                                               /* playing: its scene's place, its bars, filled as it plays */
-            const rfm_move_loop_slot_t *d = CSL(m, l * SCENES + pl);
-            const int n = clampi(bars_of_len(d), 1, 16), fill = t->st_ok ? (int)((long)w * t->st.lane[l].pos / 65536) : 0;
-            scene_place(cv, pl, y, 0);
-            for (i = 0; i < n; i++)
-                v2_R(cv, x0 + i * w / n, y + 2, 1, 11, 1);
-            v2_R(cv, x0 + w - 1, y + 2, 1, 11, 1);
-            v2_R(cv, x0, y + 5, fill, 5, 1);
-            v2_R(cv, x0, y + 7, w, 1, 1);
-        }
+        return;
     }
+    if (pl < 0 && (!any || !t->to_last[l])) {           /* nothing playing (no last loop): "-", a dotted line */
+        ctext(cv, x + w / 2, 2, "-", 2);
+        for (k = 0; k < h; k += 3)
+            v2_px(cv, x + w / 2, top + k, 1);
+        return;
+    }
+    {
+        const int sc_ = pl >= 0 ? pl : t->to_last[l] - 1;
+        const rfm_move_loop_slot_t *d = CSL(m, l * SCENES + sc_);
+        const int nb = clampi(bars_of_len(d), 1, 16);
+        snprintf(lab, sizeof lab, "%d", sc_ + 1);
+        ctext(cv, x + w / 2, 2, lab, 2);
+        v2_O(cv, x, top, w, h, 1);
+        for (k = 1; k < nb; k++)
+            v2_R(cv, x, top + h * k / nb, 4, 1, 1), v2_R(cv, x + w - 4, top + h * k / nb, 4, 1, 1);
+        if (pl >= 0) {                                  /* playing: filled down to its place */
+            const int f = t->st_ok ? (int)((long)(h - 4) * t->st.lane[l].pos / 65536) : 0;
+            v2_R(cv, x + 2, top + 2, w - 4, f > 1 ? f : 1, 1);
+        } else
+            for (k = 0; k < w - 4; k += 2)
+                v2_px(cv, x + 2 + k, top + 2, 1);       /* (stopped: its last loop, a dotted line) */
+    }
+}
+static void scene_col(const rfm_move_t *m, mr_canvas_t *cv, int x)
+{
+    const int bank = m->loop.bank;
+    int r, y;
+    for (y = 0; y < 64; y += 2)
+        v2_px(cv, x - 3, y, 1);
+    for (r = 0; r < BANK; r++) {
+        const int sc_ = bank * BANK + r;
+        int clips, all, wait;
+        char n[4];
+        y = 2 + r * 15;
+        snprintf(n, sizeof n, "%d", sc_ + 1);
+        ctext(cv, x + 9, y + 3, n, 1);
+        scene_state(m, sc_, &clips, &all, &wait);
+        if (all)
+            v2_R(cv, x + 5, y + 12, 9, 1, 1);
+        if (wait)
+            dashrect(cv, x + 2, y, 15, 13);
+    }
+    v2_T(cv, x + 19, 2, bank ? "^" : " ", 1, 1);
+    v2_T(cv, x + 19, 55, bank ? " " : "v", 1, 1);
+}
+static void lanes_page(const rfm_move_t *m, mr_canvas_t *cv)
+{
+    int l;
+    for (l = 0; l < LANES; l++)
+        lane_col(m, cv, l, 2 + l * 24, 19);
+    scene_col(m, cv, 100);
 }
 /* where the chosen loop plays now (0..1 of its recording; -1 not playing) */
 static double play_frac(const rfm_move_t *m, int s)
@@ -2441,8 +2590,9 @@ int rfmv_loop_screen(const rfm_move_t *m, mr_canvas_t *cv)
         int s;
         if (blink(m, 500))
             ic2(cv, I_DOT, 53, 2, 1);
-        for (s = 0; s < NSLOT; s++)
-            v2_dashO(cv, 4 + scene_of(s) * 15, 30 + lane_of(s) * 8, 13, 6);
+        for (s = 0; s < NSLOT; s++)                     /* (the slots in view: lanes as columns) */
+            if (pad_of(s) >= 0)
+                v2_dashO(cv, 4 + lane_of(s) * 24, 26 + (scene_of(s) % BANK) * 9, 20, 7);
         return 1;
     }
     switch (t->page % PG_N) {
@@ -2468,10 +2618,10 @@ int rfmv_loop_screen(const rfm_move_t *m, mr_canvas_t *cv)
 int rfmv_loop_level_screen(const rfm_move_t *m, mr_canvas_t *cv)
 {
     const rfm_move_loop_t *t = &m->loop;
-    if (!rfmv_loop_cap(m) || !lvl_up(m) || (t->lvl == 1 && !rfmv_loop_shown(m)))
+    if (!rfmv_loop_cap(m) || !lvl_up(m) || ((t->lvl == 1 || t->lvl == 3) && !rfmv_loop_shown(m)))
         return 0;
     mr_gfx_clear(cv, 0);
-    level_screen(m, cv, t->lvl == 2 ? KS_LEVEL : RFM_MOVE_LOOP_P_LEVEL);
+    level_screen(m, cv, t->lvl == 2 ? KS_LEVEL : t->lvl == 3 ? KL_LVL0 + (t->lvl_lane & 3) : RFM_MOVE_LOOP_P_LEVEL);
     return 1;
 }
 int rfmv_loop_timed(const rfm_move_t *m)
@@ -2536,20 +2686,21 @@ void rfmv_loop_tab_screen(const rfm_move_t *m, mr_canvas_t *cv)
     const int y0 = 16, s0 = t->tab_slot;
     int s;
     char v[24];
-    for (s = 0; s < NSLOT; s++) {
-        const int l = lane_of(s), x = scene_of(s) * 16 + 1, y = y0 + l * 8, rs = rec_state(m, s);
+    for (s = 0; s < NSLOT; s++) {                       /* (vertical lanes: a lane a column, its 8 scenes down, cells
+                                                         * 26 x 3 a px apart; the jog's slot's a bar at its left) */
+        const int l = lane_of(s), x = l * 32 + 4, y = y0 + scene_of(s) * 4, rs = rec_state(m, s);
         if (rs == RFM_MOVE_LOOP_RS_RECORDING || rs == RFM_MOVE_LOOP_RS_ENDING)
-            v2_R(cv, x, y, 13, 6, 1), v2_R(cv, x + 5, y + 2, 3, 2, 0);
+            v2_R(cv, x, y, 26, 3, 1), v2_R(cv, x + 11, y + 1, 4, 1, 0);
         else if (rs == RFM_MOVE_LOOP_RS_ARMED || (lane_next(m, l) == scene_of(s) && lane_play(m, l) != scene_of(s)))
-            v2_dashO(cv, x, y, 13, 6);
+            v2_dashO(cv, x, y, 26, 3);
         else if (has_loop(CSL(m, s)) && lane_play(m, l) == scene_of(s))
-            v2_R(cv, x, y, 13, 6, 1), v2_R(cv, x + 9, y + 2, 3, 2, 0);
+            v2_R(cv, x, y, 26, 3, 1), v2_R(cv, x + 20, y + 1, 4, 1, 0);
         else if (has_loop(CSL(m, s)))
-            v2_O(cv, x, y, 13, 6, 1);
+            v2_O(cv, x, y, 26, 3, 1);
         else
-            v2_px(cv, x + 6, y + 3, 1);
+            v2_px(cv, x + 13, y + 1, 1);
         if (s == s0)
-            v2_R(cv, x, y + 7, 13, 1, 1);
+            v2_R(cv, x - 3, y, 2, 3, 1);
     }
     {
         const int rs = rec_state(m, s0), l = lane_of(s0);

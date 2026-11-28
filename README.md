@@ -1687,6 +1687,27 @@ slot's markers; version 19 loads, its Start / Length as the markers). The sample
 Tests: `move_looper` `t_b2_colours`, `t_b2_session`, `t_b2_sample`, `t_b2_migrate`, `t_b2_to_looper`, `t_b2_pads`,
 `t_b2_steploop`, `t_b2_countin`; `move_kit` `t_sample_armed` and the Warp page.
 
+### Vertical lanes (the owner's pick, variant A, 2026-11-28; remoteFM14Move `docs/design/LOOPER-SPEC.md` "Vertical lanes")
+
+Supersedes stage 1's grid, scenes and silent choice above (and batch 2's lane colours and Loops-page marks); the
+project format is unchanged (slot = lane x 8 + scene).
+
+| Control | The Looper view |
+|---|---|
+| pads, columns 1-4 | lanes 1-4 (lane 1 left), rows scenes: four in view (`rfm_move_loop_t.bank`), the top row first; the slots' gestures as above (batch 2) |
+| pads, columns 5-7 | dark and dead |
+| pads, column 8 | the scene pads: the row in every lane at the launch time (stopped: the transport starts; double: now); Shift: its loops stop (double: now); Delete held: emptied; Copy held, then another: copied (`scopy`; one Undo); green as session view's (full: every lane with a loop plays it; dim: loops there; blinking: lined up) |
+| steps 1, 3, 5, 7 | lane 1-4 chosen (its playing loop, its last, else the chosen row); held + the volume knob: the lane's level (`lvl` 3) |
+| steps 2, 4, 6, 8 | the lane stops at the launch time (double: now); dim red while it plays |
+| steps 9-15; 16 | dark and dead; every lane stops. Icons dark |
+| Up / Down; Left / Right | scenes 1-4 / 5-8 in view; the chosen slot a lane left / right |
+| Loop | dark and dead (Loop + a pad is gone) |
+
+Colours: a loop dim in its lane's Okabe-Ito colour (`LANE_RGB`, the step looper's), playing green, lined up blinking
+green, stopping blinking in its lane's colour. The Loops page is the design's A1 (lanes as columns, the scene column;
+`tests/loop_vert_ref.h` holds the design's A1 and A3, compared pixel for pixel); the Loop page's locator and the
+sampler's Loops tab draw lanes as columns. Tests: `move_looper` `t_scenes`, `t_pages`, `t_b2_colours`.
+
 ## FX parameter pages (0.5.0)
 
 A module's own parameter pages, as Schwung's `ui_hierarchy` lays them out: each level's 8 knobs a page, its overflow

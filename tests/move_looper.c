@@ -19,6 +19,7 @@
 #include "rfm1cs/move.h"
 #include "move_fwb_data.h"
 #include "proj15.h"
+#include "loop_vert_ref.h"
 
 #define NFW ((int)(sizeof FWB / sizeof FWB[0]))
 enum { TI_NONE, TI_REC, TI_LOOP, TI_DUBON, TI_DUBOFF, TI_RPL, TI_STOP, TI_PLAY, TI_NEXT, TI_FULL, TI_BLOCK, TI_LONG };   /* (looper.c's) */
@@ -91,7 +92,10 @@ static void adv_ms(uint32_t ms)
 }
 static void pad(int p, int vel) { raw(vel ? 0x90 : 0x80, (uint8_t)(MR_NOTE_PAD0 + p), (uint8_t)vel); }
 static void hit(int p) { pad(p, 100), pad(p, 0); }
-static int sp(int lane, int scene) { return (3 - lane) * 8 + scene; }   /* a slot's Move pad (lane 1 the top row) */
+/* a slot's Move pad (2026-11-28, vertical lanes: lane 1 the left column, scenes the rows, four in view: the bank its
+ * scene's, set here as Up / Down would) */
+static int sp(int lane, int scene) { M.loop.bank = (uint8_t)(scene / 4); return (3 - scene % 4) * 8 + lane; }
+static int scp(int scene) { M.loop.bank = (uint8_t)(scene / 4); return (3 - scene % 4) * 8 + 7; }   /* a scene pad */
 static void tap(int lane, int scene) { hit(sp(lane, scene)); }
 static void step(int s, int down) { raw(down ? 0x90 : 0x80, (uint8_t)(MR_NOTE_STEP0 + s), down ? 127 : 0); }
 static void tap_step(int s) { step(s, 1), step(s, 0); }
@@ -212,7 +216,7 @@ static void t_cap(void)
     CHECK(M.loop.on && rfm_move_loop_shown(&M) && M.s.t4_kit == 2 && rfmv_t4_page(&M) == 3);
     leds(w);
     CHECK(is_rgb(w[L_TRACK0 + 3], 0, 210, 190));        /* (Track 4 the looper's) */
-    CHECK(w[L_ICON0 + 15][0] == 127);                   /* (step 16: Stop All, a function: its icon lit) */
+    CHECK(!w[L_ICON0 + 15][0]);                         /* (vertical lanes: the steps' icons dark, as session view's) */
     /* the round: Looper -> Mixer -> Routing -> Kit -> Looper */
     tap_track(3), rest();
     CHECK(!M.loop.on && M.seq.projects && M.fw.fx);
@@ -284,8 +288,8 @@ static void t_record(void)
     CHECK(is_rgb(w[L_PAD0 + sp(1, 2)], 255, 255, 255)); /* (the chosen slot white) */
     M.loop.cur = 0;
     leds(w);
-    CHECK(is_rgb(w[L_PAD0 + sp(1, 2)], 40 * 70 / 256, 120 * 70 / 256, 255 * 70 / 256));   /* (a loop: its lane's colour
-                                                         * dim: lane 2 is Track 2's blue, hf_cross_5) */
+    CHECK(is_rgb(w[L_PAD0 + sp(1, 2)], 230 * 90 / 256, 159 * 90 / 256, 0));   /* (a loop: its lane's colour dim: lane 2
+                                                         * orange, the step looper's Okabe-Ito) */
     CHECK(!lit(w[L_PAD0 + sp(0, 0)]) || M.loop.cur == 0);
     /* Undo: the slot empty again */
     clear();
@@ -350,8 +354,8 @@ static void t_launch(void)
     a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
     CHECK(a && a->index == 1 && a->down == 1 && a->value == RFM_MOVE_LQ_BAR && M.loop.ask[0] == 1);
     leds(w);
-    CHECK(lit(w[L_PAD0 + sp(0, 1)]) && w[L_PAD0 + sp(0, 1)][0] > w[L_PAD0 + sp(0, 1)][2]);   /* (lined up: lane 1's
-                                                         * orange, blinking) */
+    CHECK(lit(w[L_PAD0 + sp(0, 1)]) && w[L_PAD0 + sp(0, 1)][1] > w[L_PAD0 + sp(0, 1)][0]);   /* (lined up: green,
+                                                         * blinking, as session view's) */
     tap(0, 1);                                          /* (a double click: now) */
     a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
     CHECK(a && a->index == 1 && a->down == 1 && a->value == RFM_MOVE_LQ_INSTANT);
@@ -359,7 +363,7 @@ static void t_launch(void)
     st_reset(), ST.lane[0].play = 1, ST.lane[0].pos = 30000, st_send();
     CHECK(M.loop.ask[0] == -1);
     leds(w);
-    CHECK(is_rgb(w[L_PAD0 + sp(0, 1)], 255, 120, 0));    /* (playing: lane 1's orange, full: Track 1's) */
+    CHECK(is_rgb(w[L_PAD0 + sp(0, 1)], 0, 255, 60));     /* (playing: green, as session view's) */
     rest(), clear();
     tap(0, 1);                                          /* (hf_looper_5, session view's rules: a click on a playing
                                                          * loop keeps it playing, chosen) */
@@ -391,7 +395,8 @@ static void t_launch(void)
     CHECK(!loop_acts());
 }
 
-/* ---- 4. scenes three ways, step 16, the transport */
+/* ---- 4. (2026-11-28, vertical lanes) scenes from column 8's scene pads (Shift: its loops stop; double: now), the
+ * steps as session view's (odd: the lane chosen; even: it stops; 16 every lane; 9-15 dark), the transport */
 static void t_scenes(void)
 {
     uint8_t w[RFM_MOVE_NLEDS][3];
@@ -400,13 +405,14 @@ static void t_scenes(void)
     loop_in(2, 1), loop_in(10, 1), loop_in(18, 2), loop_in(0, 1);
     rest(), clear();
     CHECK(!M.seq.playing && !M.seq.start_pending);
-    tap_step(4);                                        /* (a: step 5, scene 3) */
+    hit(scp(2));                                        /* (scene 3's pad: column 8, the third row) */
     for (i = 0, n = 0; i < nact; i++)
         n += A[i].kind == RFM_MOVE_ACT_LOOP_LAUNCH && A[i].down == 1 && A[i].index % 8 == 2;
     CHECK(n == 3 && M.seq.start_pending);               /* (lanes 1..3 play scene 3; stopped: the transport starts) */
     leds(w);
-    CHECK(lit(w[L_STEP0 + 4]) && !w[L_STEP0 + 4][0]);   /* (its step green, waiting) */
-    CHECK(!lit(w[L_STEP0 + 5]) && lit(w[L_STEP0 + 15]) && !w[L_STEP0 + 15][1]);   /* (even steps dark; 16 red) */
+    CHECK(w[L_PAD0 + scp(2)][1] > w[L_PAD0 + scp(2)][0] && w[L_PAD0 + scp(2)][1] > w[L_PAD0 + scp(2)][2]);   /* (green) */
+    CHECK(!lit(w[L_PAD0 + 4]) && !lit(w[L_PAD0 + 5]) && !lit(w[L_PAD0 + 6]));   /* (columns 5-7 dark) */
+    CHECK(lit(w[L_STEP0 + 15]) && !w[L_STEP0 + 15][1] && !lit(w[L_STEP0 + 9]) && !lit(w[L_STEP0 + 14]));
     adv_ms(50);
     st_reset();
     for (i = 0; i < 3; i++)
@@ -415,37 +421,44 @@ static void t_scenes(void)
     st_send();
     M.loop.page = 0;
     rest();
+    leds(w);
+    CHECK(is_rgb(w[L_PAD0 + scp(2)], 0, 255, 60) && is_rgb(w[L_PAD0 + sp(0, 2)], 0, 255, 60));   /* (all play it) */
+    CHECK(lit(w[L_STEP0 + 1]) && !w[L_STEP0 + 1][1] && !lit(w[L_STEP0 + 7]));   /* (lane 1's stop step: dim red) */
     screen();
     dump("loops");
-    CHECK(lit_n(0, 0, 16, 64) > 20 && lit_n(18, 2, 128, 14) > 40);   /* (board A: the scene numbers, the bars) */
-    /* b (hf_cross_4, the owner's "keep shift + pad to select silently"): Shift + a pad only chooses it, as the kit's */
+    CHECK(lit_n(0, 18, 96, 64) > 100 && lit_n(98, 0, 128, 64) > 20);   /* (A1: the lanes' columns, the scenes) */
+    /* Shift + a slot: chosen silently (hf_cross_4) */
     clear();
     button(MR_CC_SHIFT, 1), hit(sp(3, 0)), button(MR_CC_SHIFT, 0);
     CHECK(!loop_acts() && M.loop.cur == 24 && !M.loop.rs[24]);
     button(MR_CC_SHIFT, 1), hit(sp(0, 2)), button(MR_CC_SHIFT, 0);
     CHECK(!loop_acts() && M.loop.cur == 2);
-    /* c: a slide down column 3 (lane 1's pad, then lane 2's a moment later) */
+    /* Shift + a scene pad: its loops stop (at the bar; double: now); nothing else */
     rest(), clear();
-    st_send();                                          /* (the host: as before) */
+    button(MR_CC_SHIFT, 1), hit(scp(2)), button(MR_CC_SHIFT, 0);
+    for (i = 0, n = 0; i < nact; i++)
+        n += A[i].kind == RFM_MOVE_ACT_LOOP_LAUNCH && A[i].down == 0 && A[i].value == RFM_MOVE_LQ_BAR;
+    CHECK(n == 3 && count(RFM_MOVE_ACT_LOOP_LAUNCH) == 3);
+    button(MR_CC_SHIFT, 1), hit(scp(2)), button(MR_CC_SHIFT, 0);
+    CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT && last(RFM_MOVE_ACT_LOOP_LAUNCH)->down == 0);
+    /* the steps: step 3 chooses lane 2 (its playing loop), step 4 stops it (double: now) */
+    rest(), clear();
     M.loop.ask[0] = M.loop.ask[1] = M.loop.ask[2] = -1;
-    M.loop.page = 3;                                    /* (round 2: the Record page's tap records) */
-    pad(sp(0, 5), 100);                                 /* (an empty slot: armed by its tap ..) */
-    CHECK(M.loop.rs[5] == RFM_MOVE_LOOP_RS_ARMED);
-    adv_ms(40);
-    pad(sp(1, 5), 100);                                 /* (.. the slide: scene 6 instead, the arm gone) */
-    pad(sp(0, 5), 0), pad(sp(1, 5), 0);
-    CHECK(!M.loop.rs[5] && count(RFM_MOVE_ACT_LOOP_REC) == 2 && last(RFM_MOVE_ACT_LOOP_REC)->param == RFM_MOVE_LOOP_R_CANCEL);
-    for (i = 0, n = 0; i < nact; i++)
-        n += A[i].kind == RFM_MOVE_ACT_LOOP_LAUNCH && A[i].down == 0;
-    CHECK(n == 3 && !M.loop.rs[13]);                    /* (scene 6 has no loops: the playing lanes stop) */
-    /* a pad far apart in time: no slide (a plain tap) */
+    tap_step(2);
+    CHECK(M.loop.cur == 1 * 8 + 2 && !loop_acts());
+    tap_step(3);
+    CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH) && last(RFM_MOVE_ACT_LOOP_LAUNCH)->down == 0 &&
+          last(RFM_MOVE_ACT_LOOP_LAUNCH)->index / 8 == 1 && last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_BAR);
+    tap_step(3);
+    CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT);
+    /* step 3 held + the volume knob: lane 2's level */
     rest(), clear();
-    pad(sp(0, 2), 100), pad(sp(0, 2), 0);
-    adv_ms(RFM_MOVE_LOOP_SLIDE_MS + 100);
-    pad(sp(1, 2), 100), pad(sp(1, 2), 0);
-    for (i = 0, n = 0; i < nact; i++)
-        n += A[i].kind == RFM_MOVE_ACT_LOOP_LAUNCH;
-    CHECK(n == 2);
+    step(2, 1), raw(0xB0, MR_CC_VOLUME, 3), step(2, 0);
+    CHECK(M.loop.lane[1][RFM_MOVE_LOOP_L_LEVEL] > 100 && last(RFM_MOVE_ACT_LOOP_SET) && last(RFM_MOVE_ACT_LOOP_SET)->index == 33);
+    /* steps 9-15: dead */
+    rest(), clear();
+    tap_step(10), tap_step(14);
+    CHECK(!loop_acts());
     /* step 16: stop all (at the bar; a double click: now) */
     rest(), clear();
     tap_step(15);
@@ -454,10 +467,21 @@ static void t_scenes(void)
     CHECK(n == 3);
     tap_step(15);
     CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT);
-    /* a scene's double click: now */
+    /* a scene pad's double click: now; scenes 5-8 need Down */
     rest(), clear();
-    tap_step(0), tap_step(0);
+    hit(scp(0)), hit(scp(0));
     CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT);
+    loop_in(5, 1);
+    M.loop.bank = 0;
+    rest(), clear();
+    press(MR_CC_DOWN);
+    CHECK(M.loop.bank == 1);
+    hit((3 - 1) * 8 + 7);                               /* (the second row's scene pad: scene 6) */
+    for (i = 0, n = 0; i < nact; i++)
+        n += A[i].kind == RFM_MOVE_ACT_LOOP_LAUNCH && A[i].down == 1 && A[i].index == 5;
+    CHECK(n == 1);
+    press(MR_CC_UP);
+    CHECK(M.loop.bank == 0);
 }
 
 /* ---- 5. choosing without playing (Loop held + a pad; the arrows), pages, knobs */
@@ -467,15 +491,21 @@ static void t_pages(void)
     looper_view();
     loop_in(9, 2);
     rest(), clear();
-    button(MR_CC_LOOP, 1), hit(sp(1, 1)), button(MR_CC_LOOP, 0);
+    button(MR_CC_SHIFT, 1), hit(sp(1, 1)), button(MR_CC_SHIFT, 0);   /* (Shift + a pad: silent; vertical lanes:
+                                                         * Loop + a pad is gone, Loop dark and dead here) */
     CHECK(M.loop.cur == 9 && !loop_acts() && !M.seq.loop_latch);
-    press(MR_CC_RIGHT);
-    CHECK(M.loop.cur == 10 && !loop_acts());
-    press(MR_CC_DOWN), press(MR_CC_LEFT);
+    button(MR_CC_LOOP, 1), hit(sp(0, 0)), button(MR_CC_LOOP, 0);
+    CHECK(!M.seq.loop_latch && M.loop.cur == 0);        /* (a plain press: chosen (and it would launch a loop)) */
+    button(MR_CC_SHIFT, 1), hit(sp(1, 1)), button(MR_CC_SHIFT, 0);
+    press(MR_CC_RIGHT);                                 /* (Left / Right: a lane) */
     CHECK(M.loop.cur == 17 && !loop_acts());
-    press(MR_CC_UP), press(MR_CC_UP), press(MR_CC_UP);
-    CHECK(M.loop.cur == 1);
-    button(MR_CC_LOOP, 1), hit(sp(1, 1)), button(MR_CC_LOOP, 0);
+    press(MR_CC_DOWN);                                  /* (Down: scenes 5-8 in view, the row kept) */
+    CHECK(M.loop.cur == 21 && M.loop.bank == 1 && !loop_acts());
+    press(MR_CC_LEFT), press(MR_CC_LEFT), press(MR_CC_LEFT);
+    CHECK(M.loop.cur == 5);
+    press(MR_CC_UP);
+    CHECK(M.loop.cur == 1 && M.loop.bank == 0);
+    button(MR_CC_SHIFT, 1), hit(sp(1, 1)), button(MR_CC_SHIFT, 0);
     rest(), clear();
     /* the jog: a page a detent, stopping at the ends */
     CHECK(M.loop.page == 0);
@@ -646,7 +676,7 @@ static void t_edit(void)
     /* Delete + a scene's step: the column */
     loop_in(8, 1);
     rest(), clear();
-    button(MR_CC_DELETE, 1), tap_step(0), button(MR_CC_DELETE, 0);
+    button(MR_CC_DELETE, 1), hit(scp(0)), button(MR_CC_DELETE, 0);   /* (vertical lanes: a scene pad) */
     CHECK(!M.loop.slot[0].path[0] && !M.loop.slot[8].path[0] && count(RFM_MOVE_ACT_LOOP_LOAD) == 2 && !count(RFM_MOVE_ACT_LOOP_LAUNCH));
     press(MR_CC_UNDO);
     CHECK(M.loop.slot[0].path[0] && M.loop.slot[8].path[0] && M.loop.slot[0].v[RFM_MOVE_LOOP_P_PITCH] == 700);
@@ -868,12 +898,10 @@ static void t_steploop(void)
     dump("to_card");
     CHECK(lit_n(0, 0, 128, 16) > 60 && lit_n(0, 18, 128, 64) > 150);
     rest(), clear();
-    /* the colours (hf_cross_5): a lane a group in the Track's beside its row: orange, blue, yellow, teal */
+    /* the colours: Okabe-Ito, a lane a group (the grid's columns the same) */
     leds(w);
-    CHECK(lit(w[L_STEP0 + 0]) && w[L_STEP0 + 0][0] > w[L_STEP0 + 0][2]);   /* (orange) */
-    CHECK(w[L_STEP0 + 4][2] > w[L_STEP0 + 4][0]);       /* (blue) */
-    CHECK(w[L_STEP0 + 8][0] && w[L_STEP0 + 8][1] && !w[L_STEP0 + 8][2]);   /* (yellow) */
-    CHECK(!w[L_STEP0 + 12][0] && w[L_STEP0 + 12][1] && w[L_STEP0 + 12][2]);   /* (teal) */
+    CHECK(lit(w[L_STEP0 + 0]) && w[L_STEP0 + 0][2] > w[L_STEP0 + 0][0]);   /* (blue) */
+    CHECK(w[L_STEP0 + 4][0] > w[L_STEP0 + 4][2]);       /* (orange) */
     /* key 1 of lane 1: records at the bar into the lane's first empty slot; stopped: the transport starts */
     tap_step(0);
     a = last(RFM_MOVE_ACT_LOOP_REC);
@@ -900,7 +928,7 @@ static void t_steploop(void)
     st_send();
     rest();
     leds(w);
-    CHECK(is_rgb(w[L_STEP0 + 2], 255, 120, 0) && !is_rgb(w[L_STEP0 + 0], 255, 120, 0) && lit(w[L_STEP0 + 0]));   /* (its
+    CHECK(is_rgb(w[L_STEP0 + 2], 0, 114, 178) && !is_rgb(w[L_STEP0 + 0], 0, 114, 178) && lit(w[L_STEP0 + 0]));   /* (its
                                                          * third quarter: key 3 bright, the others dim) */
     /* key 2: overdub on / off (its answer keeps the loop's settings; one Undo) */
     clear();
@@ -1016,46 +1044,80 @@ static void t_steploop(void)
 }
 
 /* ---- (2026-11-27, the musician's review, batch 2) */
-/* hf_cross_5: the grid's rows in the lanes' colours (the Track beside each row); hf_looper_12: the Loops page's rows
- * start with a lane mark and the scene's place, no digit; hf_looper_8: the Record page's lane large top right, its
- * lane knobs in its colour */
+static int vs_diff(const uint8_t *ref)                  /* pixels unlike the design's screen */
+{
+    int x, y, n = 0;
+    screen();
+    for (y = 0; y < 64; y++)
+        for (x = 0; x < 128; x++)
+            n += px(x, y) != (ref[y * 16 + x / 8] >> (7 - x % 8) & 1);
+    return n;
+}
+/* the mock's state (make_looper_vertical.py: HAS, BARS, PLAYS, POS) */
+static void vert_state(void)
+{
+    static const signed char HAS[4][8] = { { 1, 1, 1, 0, 1, 0, 0, 0 }, { 1, 1, 0, 1, 0, 0, 0, 0 }, { 1, 0, 1, 0, 0, 1, 0, 0 },
+                                           { 0 } };
+    static const unsigned char BARS[4][8] = { { 4, 4, 2, 0, 4, 0, 0, 0 }, { 2, 2, 0, 8, 0, 0, 0, 0 }, { 1, 0, 4, 0, 0, 2, 0, 0 },
+                                              { 0 } };
+    int l, c;
+    looper_view();
+    for (l = 0; l < 4; l++)
+        for (c = 0; c < 8; c++)
+            if (HAS[l][c])
+                loop_in(l * 8 + c, BARS[l][c]);
+    st_reset();
+    ST.lane[0].play = 0, ST.lane[1].play = 1, ST.lane[2].play = 0;
+    ST.lane[0].pos = 36045, ST.lane[1].pos = 19661, ST.lane[2].pos = 52429;   /* (0.55, 0.3, 0.8) */
+    st_send();
+    M.seq.playing = 1;
+    M.loop.cur = 2, M.loop.page = 0, M.loop.bank = 0;
+}
+/* vertical lanes (variant A, 2026-11-28) with batch 2's colours (hf_cross_5): a loop dim in its lane's Okabe-Ito
+ * colour, playing green, the chosen white, the scene pads green; the Loops page pixel for pixel as the design's A1, A3;
+ * (hf_looper_8) the Record page's lane large top right, its lane knobs in its colour */
 static void t_b2_colours(void)
 {
     uint8_t w[RFM_MOVE_NLEDS][3];
-    int l;
-    looper_view();
-    for (l = 0; l < 4; l++)
-        loop_in(l * 8 + 1, 1);
-    st_reset();
-    for (l = 0; l < 4; l++)
-        ST.lane[l].play = 1;
-    st_send();
-    M.loop.cur = 7;                                     /* (an empty slot chosen: none white) */
-    leds(w);
-    CHECK(is_rgb(w[L_PAD0 + sp(0, 1)], 255, 120, 0) && is_rgb(w[L_PAD0 + sp(1, 1)], 40, 120, 255) &&
-          is_rgb(w[L_PAD0 + sp(2, 1)], 255, 200, 0) && is_rgb(w[L_PAD0 + sp(3, 1)], 0, 210, 190));
-    for (l = 0; l < 3; l++)                             /* (each lane the colour of the Track beside it) */
-        CHECK(is_rgb(w[L_PAD0 + sp(l, 1)], RFMV_SLOT_RGB[l].r, RFMV_SLOT_RGB[l].g, RFMV_SLOT_RGB[l].b));
-    /* the Loops page: lane 2 plays scene 2 (its block at x 7..9), lane 3 waits for scene 5 (hollow) */
-    ST.lane[2].next = 4, st_send();
-    M.loop.page = 0;
+    int n;
+    vert_state();
     rest();
-    screen();
-    dump("b2_loops");
-    CHECK(lit_n(7, 16 + 3, 10, 16 + 12) == 27 && !lit_n(5, 16 + 3, 7, 16 + 7));   /* (lane 2: scene 2's block) */
-    CHECK(px(1, 16 + 2 + 3) && px(2, 16 + 2 + 3) && !px(2, 16 + 2));   /* (lane 2's mark: its cell, the second) */
-    CHECK(px(13, 32 + 3) && !px(13, 32 + 6));           /* (lane 3: scene 5 hollow, lined up) */
-    /* the Record page: lane 3's number on a bar top right; knobs 1, 2 in lane 3's yellow */
+    leds(w);
+    CHECK(is_rgb(w[L_PAD0 + sp(0, 0)], 0, 255, 60) && is_rgb(w[L_PAD0 + sp(1, 1)], 0, 255, 60));   /* (playing) */
+    CHECK(is_rgb(w[L_PAD0 + sp(0, 1)], 0, 114 * 90 / 256, 178 * 90 / 256) &&
+          is_rgb(w[L_PAD0 + sp(1, 0)], 230 * 90 / 256, 159 * 90 / 256, 0) &&
+          is_rgb(w[L_PAD0 + sp(2, 2)], 0, 158 * 90 / 256, 115 * 90 / 256));   /* (loops: their lane's colour, dim) */
+    CHECK(is_rgb(w[L_PAD0 + sp(0, 2)], 255, 255, 255)); /* (the chosen: lane 1 scene 3) */
+    CHECK(!lit(w[L_PAD0 + sp(3, 0)]) && !lit(w[L_PAD0 + 4]));   /* (empty; column 5) */
+    CHECK(is_rgb(w[L_PAD0 + scp(0)], 0, 255 * 77 / 256, 60 * 77 / 256) &&
+          is_rgb(w[L_PAD0 + scp(3)], 0, 255 * 77 / 256, 60 * 77 / 256));   /* (scene pads: loops in the row, dim green) */
+    CHECK(is_rgb(w[L_STEP0 + 0], 255, 255, 255) && is_rgb(w[L_STEP0 + 2], 230 * 154 / 256, 159 * 154 / 256, 0) &&
+          is_rgb(w[L_STEP0 + 1], 255 * 122 / 256, 0, 0) && !lit(w[L_STEP0 + 7]));   /* (the lanes' select and stop) */
+    n = vs_diff(VERT_A1);
+    dump("vert_a1");
+    CHECKF(n == 0, "A1: %d pixels differ", n);
+    /* A3: scene 3's pad: lanes 1 and 3 line up scene 3, lane 2 (none there) stops at the bar; the second beat */
+    clear();
+    hit(scp(2));
+    ST.lane[0].next = 2, ST.lane[2].next = 2, ST.lane[1].next = 8, ST.beat = 1;
+    st_send();
+    rest();
+    n = vs_diff(VERT_A3);
+    dump("vert_a3");
+    CHECKF(n == 0, "A3: %d pixels differ", n);
+    leds(w);
+    CHECK(w[L_PAD0 + sp(0, 2)][1] > w[L_PAD0 + sp(0, 2)][0]);   /* (lined up: green) */
+    M.seq.playing = 0;
+    /* the Record page: lane 3's number on a bar top right; knobs 1, 2 in lane 3's bluish green */
     M.loop.cur = 2 * 8 + 4, M.loop.page = 3;
     rest();
     screen();
     dump("b2_recpage");
     CHECK(lit_n(106, 0, 128, 17) > 250 && lit_n(106, 0, 128, 17) < 22 * 17);   /* (the bar, the digit cut out) */
     leds(w);
-    CHECK(w[L_RING0][0] && w[L_RING0][1] && !w[L_RING0][2] && w[L_RING0 + 1][0] && !w[L_RING0 + 1][2] &&
-          !w[L_RING0 + 2][0]);                          /* (Source, Length: yellow; Count-in teal) */
+    CHECK(!w[L_RING0][0] && w[L_RING0][1] > w[L_RING0][2] && !w[L_RING0 + 1][0] &&
+          is_rgb(w[L_RING0 + 2], 0, 210 * 150 / 256, 190 * 150 / 256));   /* (Source, Length the lane's; Count-in teal) */
 }
-
 /* hf_looper_5 (session view's rules: a click on a playing loop keeps it, a double click stops it; a held pad for its
  * level or + Sample starts or stops nothing); hf_cross_4 (Shift + a pad: silent) */
 static void t_b2_session(void)
@@ -1106,10 +1168,6 @@ static void t_b2_session(void)
     CHECK(a && a->down == 0 && a->index == 0 && a->value == RFM_MOVE_LQ_BAR && M.loop.cur == 5 && !count(RFM_MOVE_ACT_LOOP_REC));
     tap(0, 5);
     CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->down == 0 && last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT);
-    /* Loop held + a pad: silent too */
-    rest(), clear();
-    button(MR_CC_LOOP, 1), hit(sp(0, 2)), button(MR_CC_LOOP, 0);
-    CHECK(!loop_acts() && M.loop.cur == 2);
 }
 
 /* hf_cross_3: Sample armed, then a slot's pad records into it (a loop there too: record over, Undo); hf_sampler_3: Back

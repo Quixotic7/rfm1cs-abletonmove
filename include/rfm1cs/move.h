@@ -1866,6 +1866,9 @@ typedef struct {                                        /* (RAM, looper.c) */
     uint8_t sarm;                                       /* (hf_cross_3) Sample pressed alone: armed, the next slot pad
                                                          * records into its slot (full or not) */
     uint8_t pads_kit;                                   /* (hf_looper_6) the pads played the kit last (else a firmware) */
+    uint8_t bank;                                       /* (vertical lanes, 2026-11-28) the scenes in view: 0 1-4, 1 5-8 */
+    int8_t scopy;                                       /* .. Copy held + a scene pad: the source scene (-1 none) */
+    uint8_t lvl_lane;                                   /* .. a lane's step held + the volume knob: its lane (lvl 3) */
     /* (2026-11-27, batch 2) the step looper shows what happened as icons (hf_steplooper_12): up to two events, each a
      * lane + 1 and an icon (looper.c TI_*); a lane's keys flash once for Full, a blocked Dub, Too Long (TF_*) */
     uint8_t to_ev[2][2];

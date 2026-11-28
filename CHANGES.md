@@ -5,6 +5,11 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+- **Vertical lanes (the owner's pick, variant A, 2026-11-28; README "Vertical lanes").** The Looper view in session
+  view's shape: pad columns 1-4 lanes 1-4, column 8 the scene pads (Shift: its loops stop; Delete, Copy), rows the
+  scenes four at a time (Up / Down), Left / Right a lane; odd steps 1-7 choose a lane (held + the volume knob: its
+  level), even ones stop it, 16 stops all. Loops dim in their lane's Okabe-Ito colour, playing green. Gone: the slide
+  down a column, the steps' scene launch, Loop + a pad. The Loops page as the design's A1 (pixel for pixel).
 - **The musician's review, batch 2 (2026-11-27; README "The musician's review, batch 2").**
   - Recording in Move's order: in the Kit and Looper views Sample arms, then a pad records into itself (a kit pad's
     tap latches until the next pad or Sample, a hold ends at the release; a looper slot from the bar, full or not).
