@@ -483,7 +483,7 @@ static void live_reset(rfm_move_t *m)                   /* what was asked or hel
     for (l = 0; l < LANES; l++)
         t->ask[l] = -1;
     memset(t->rs, 0, sizeof t->rs);
-    t->st_ok = 0, t->copy_src = -1, t->tap_slot = -1, t->kpop = -1, t->lvl = 0, t->pend = 0, t->sarm = 0;
+    t->st_ok = 0, t->copy_src = -1, t->tap_slot = -1, t->kpop = -1, t->lvl = 0, t->pend = 0, t->sarm = 0, t->pend_take = 0;
     t->und = 0, t->und_rec = 0;
     if (t->br)
         rfmv_kit_lbr_close(m);
@@ -568,7 +568,8 @@ void rfmv_loop_close(rfm_move_t *m, int restore)
     rfm_move_loop_t *t = LP(m);
     if (!t->on)
         return;
-    t->on = 0, t->kpop = -1, t->copy_src = -1, t->down = 0, t->pend = 0, t->sarm = 0, t->st_down = 0, t->lvl = 0;
+    t->on = 0, t->kpop = -1, t->copy_src = -1, t->down = 0, t->pend = 0, t->sarm = 0, t->pend_take = 0, t->st_down = 0,
+    t->lvl = 0;
     if (t->br)                                          /* (round 2: the browser closed with the view) */
         rfmv_kit_lbr_close(m), t->br = 0;
     if (restore && t->prev_ok) {
@@ -582,6 +583,18 @@ void rfmv_loop_close(rfm_move_t *m, int restore)
     t->prev_ok = 0;
 }
 
+/* (hf_looper_11) a take's To Looper (the sampler's actions): the Looper view, its slots blinking; a slot's pad puts the
+ * take there (LOOP_FILE from the takes; Warp Beats, as every loaded sound); Back: nothing */
+void rfmv_loop_to(rfm_move_t *m, uint32_t take)
+{
+    if (!rfmv_loop_cap(m) || !take)
+        return;
+    rfmv_loop_open(m);
+    if (m->loop.br)
+        rfmv_kit_lbr_close(m), m->loop.br = 0;
+    m->loop.pend_take = take, m->loop.sarm = 0;
+    msg(m, "To Looper", NULL);
+}
 /* ================================================================ the gestures === */
 static void choose(rfm_move_t *m, int s, int page_follows)
 {
@@ -884,6 +897,19 @@ static void pad_down(rfm_move_t *m, int p)
     t->msg_ms = 0;
     if (t->br) {                                        /* (round 2) the browser open: a pad chooses where it loads */
         choose(m, s, 0), touched(m);
+        return;
+    }
+    if (t->pend_take) {                                 /* (hf_looper_11) a take's To Looper: into this slot */
+        char nm[8];
+        if (rec_state(m, s))
+            rec_cancel(m, s);
+        act(m, RFM_MOVE_ACT_LOOP_FILE, s, 0, 0, RFM_MOVE_KIT_PL_TAKES, 0, t->pend_take, NULL);
+        t->pend_take = 0;
+        choose(m, s, 0);
+        t->ld_slot = (uint8_t)(s + 1);
+        t->und_rec = (uint8_t)(s + 1), t->und_rec_was = t->slot[s];
+        slot_name(s, nm, sizeof nm);
+        msg(m, "To Looper", nm);
         return;
     }
     if (t->sarm && !(q->mods & (SEQ_M_COPY | SEQ_M_DELETE | SEQ_M_SHIFT))) {   /* (hf_cross_3, Move's order) Sample
@@ -1284,7 +1310,7 @@ static void turn(rfm_move_t *m, int d)
 int rfmv_loop_back_has(const rfm_move_t *m)
 {
     const rfm_move_loop_t *t = &m->loop;
-    return rfmv_loop_active(m) && (t->br || t->sarm || kpop_up(m) || msg_up(m) || (t->turned && now(m) - t->turn_ms < RFM_MOVE_POPUP_MS));
+    return rfmv_loop_active(m) && (t->br || t->sarm || t->pend_take || kpop_up(m) || msg_up(m) || (t->turned && now(m) - t->turn_ms < RFM_MOVE_POPUP_MS));
 }
 int rfmv_loop_back(rfm_move_t *m)
 {
@@ -1298,7 +1324,7 @@ int rfmv_loop_back(rfm_move_t *m)
         touched(m);
         return 1;
     }
-    t->kpop = -1, t->msg_ms = 0, t->turned = 0, t->sarm = 0;
+    t->kpop = -1, t->msg_ms = 0, t->turned = 0, t->sarm = 0, t->pend_take = 0;
     touched(m);
     return 1;
 }
@@ -1522,6 +1548,9 @@ int rfm_move_loop_recorded(rfm_move_t *m, int slot, int status, const char *path
         d->st = RFM_MOVE_LOOP_OK, d->bars = (uint8_t)clampi(bars, 1, RFM_MOVE_LOOP_MAX_BARS);
         d->bpm10 = (uint16_t)clampi(bpm10, 0, 65535), d->frames = frames, d->rate = rate;
         defaults(d->v, d->bars);
+        if (t->ld_slot == slot + 1)
+            d->v[RFM_MOVE_LOOP_P_WARP] = RFM_MOVE_LOOP_W_BEATS;   /* (hf_looper_11: loaded audio, a take or a file,
+                                                         * keeps its pitch: Warp Beats) */
         if (dub)
             memcpy(d->v, keep, sizeof keep);
         peaks_put(d, n, peaks);
@@ -1703,6 +1732,8 @@ void rfmv_loop_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t wv[13])
             v = RFMV_WHITE;                             /* (the chosen slot; playing or waiting: its state shows) */
         if (s == t->copy_src)
             v = blink(m, 400) ? sc(RFMV_WHITE, 160) : sc(RFMV_WHITE, 40);
+        if (t->pend_take)                               /* (hf_looper_11) a take waits for its slot: all blinking */
+            v = blink(m, 400) ? sc(RFMV_WHITE, 200) : v;
         if (t->sarm && !rec_state(m, s) && !blink(m, 600))
             v = sc(RFMV_RED, has_loop(CSL(m, s)) ? 90 : 40);   /* (hf_cross_3: Sample armed: every slot pulses red) */
         c[L_PAD0 + pad_of(s)] = v;
@@ -2399,7 +2430,7 @@ int rfmv_loop_timed(const rfm_move_t *m)
         return 1;
     if (!rfmv_loop_active(m))
         return 0;
-    if (t->br || t->sarm || msg_up(m) || pg_off(m) || (t->turned && now(m) - t->turn_ms < RFM_MOVE_POPUP_MS) || cin_beat(m) >= 0 ||
+    if (t->br || t->sarm || t->pend_take || msg_up(m) || pg_off(m) || (t->turned && now(m) - t->turn_ms < RFM_MOVE_POPUP_MS) || cin_beat(m) >= 0 ||
         (t->kpop >= 0 && now(m) - t->kpop_ms < RFM_MOVE_POPUP_MS + 100) || rec_any(m) >= 0 || t->copy_src >= 0)
         return 1;
     for (l = 0; l < LANES; l++)

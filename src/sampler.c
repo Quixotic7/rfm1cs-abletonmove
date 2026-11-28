@@ -104,12 +104,19 @@ enum { SCR_TAB, SCR_ACT, SCR_TRIM };
  * pad */
 static icon_t I_KIT = { "...........", "####..####.", "####..####.", "####..####.", "####..####.", "...........",
                         "####..####.", "####..####.", "####..####.", "####..####.", "..........." };
-enum { A_PLAY, A_TRIM, A_NORM, A_REV, A_FIN, A_FOUT, A_DEL, A_KIT };
+/* (2026-11-27, the musician's review hf_looper_11) To Looper (the loop icon) after To Kit, with the looper: the app
+ * closes on the Looper view with the slots blinking; a slot's pad puts the take there (Warp Beats: its pitch kept) */
+static icon_t I_TOLOOP = { "...#####...", "..#.....#..", ".#.......#.", ".#.......#.", ".#.......#.", ".#.....####",
+                           ".#......###", "..#......#.", "...###.....", "...........", "..........." };
+enum { A_PLAY, A_TRIM, A_NORM, A_REV, A_FIN, A_FOUT, A_DEL, A_KIT, A_LOOP };
 static const uint8_t ACT_TAKE[] = { A_PLAY, A_TRIM, A_NORM, A_REV, A_FIN, A_FOUT, A_DEL }, ACT_STEMS[] = { A_PLAY, A_DEL };
 static const uint8_t ACT_TAKE_KIT[] = { A_PLAY, A_TRIM, A_NORM, A_REV, A_FIN, A_FOUT, A_KIT, A_DEL };
-static icon_t *const ACT_ICON[] = { &I_PLAY, &I_TRIM, &I_NORM, &I_REV, &I_FIN, &I_FOUT, &I_X, &I_KIT };
-static const char *const ACT_NAME[] = { "Play", "Trim", "Normalize", "Reverse", "Fade In", "Fade Out", "Delete", "To Kit" };
-static const char *const ACT_SAY[] = { "Play", "Trim", "Normalize", "Reverse", "Fade in", "Fade out", "Delete", "To kit" };
+static const uint8_t ACT_TAKE_LOOP[] = { A_PLAY, A_TRIM, A_NORM, A_REV, A_FIN, A_FOUT, A_KIT, A_LOOP, A_DEL };
+static icon_t *const ACT_ICON[] = { &I_PLAY, &I_TRIM, &I_NORM, &I_REV, &I_FIN, &I_FOUT, &I_X, &I_KIT, &I_TOLOOP };
+static const char *const ACT_NAME[] = { "Play", "Trim", "Normalize", "Reverse", "Fade In", "Fade Out", "Delete", "To Kit",
+                                        "To Looper" };
+static const char *const ACT_SAY[] = { "Play", "Trim", "Normalize", "Reverse", "Fade in", "Fade out", "Delete", "To kit",
+                                       "To looper" };
 enum { T_TRIM, T_NORM, T_REV, T_FIN, T_FOUT, T_N };
 static icon_t *const TOOL_ICON[T_N] = { &I_TRIM, &I_NORM, &I_REV, &I_FIN, &I_FOUT };
 static const char *const TOOL_NAME[T_N] = { "Trim", "Normalize", "Reverse", "Fade In", "Fade Out" };
@@ -562,6 +569,10 @@ static int act_ops(const rfm_move_t *m, const uint8_t **ops)   /* the actions' r
         *ops = ACT_STEMS;
         return (int)sizeof ACT_STEMS;
     }
+    if (rfmv_kit_cap(m) && rfmv_loop_cap(m)) {
+        *ops = ACT_TAKE_LOOP;
+        return (int)sizeof ACT_TAKE_LOOP;
+    }
     if (rfmv_kit_cap(m)) {
         *ops = ACT_TAKE_KIT;
         return (int)sizeof ACT_TAKE_KIT;
@@ -766,6 +777,13 @@ static void click(rfm_move_t *m)
             app_close(m);
             p->scr = SCR_TAB;
             rfmv_kit_to(m, id);
+            return;
+        }
+        case A_LOOP: {                                  /* (hf_looper_11) the take into a looper slot: the Looper view */
+            const uint32_t id = p->cur.id;
+            app_close(m);
+            p->scr = SCR_TAB;
+            rfmv_loop_to(m, id);
             return;
         }
         default:
@@ -1672,7 +1690,8 @@ static void icon_row(mr_canvas_t *cv, icon_t *const *icons, int n, int chosen, c
 {
     int i;
     for (i = 0; i < n; i++) {
-        const int x = n > 7 ? 4 + i * 15 : n > 5 ? 5 + i * 17 : 10 + i * 25;   /* (eight with To Kit) */
+        const int x = n > 8 ? 3 + i * 14 : n > 7 ? 4 + i * 15 : n > 5 ? 5 + i * 17 : 10 + i * 25;   /* (eight with To
+                                                         * Kit, nine with To Looper) */
         if (i == chosen)
             v2_R(cv, x - 2, 26, 15, 15, 1);
         ic(cv, *icons[i], x, 28, i != chosen);
@@ -1685,7 +1704,7 @@ static void act_screen(const rfm_move_t *m, mr_canvas_t *cv)
     const rfm_move_smp_t *p = &m->smp;
     const uint8_t *ops;
     const int n = act_ops(m, &ops), ai = clampi(p->ai, 0, n - 1);
-    icon_t *icons[8];
+    icon_t *icons[9];
     int i;
     for (i = 0; i < n; i++)
         icons[i] = ACT_ICON[ops[i]];

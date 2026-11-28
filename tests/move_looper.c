@@ -1180,6 +1180,45 @@ static void t_b2_migrate(void)
     CHECK(M.loop.slot[6].v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_GRAINS && M.loop.slot[6].v[RFM_MOVE_LOOP_P_PITCH] == -200);
 }
 
+/* hf_looper_11: a take's To Looper (after To Kit), then a slot's pad: LOOP_FILE from the takes; loaded audio Warp Beats */
+static void t_b2_to_looper(void)
+{
+    const rfm_move_act_t *a;
+    rfm_move_smp_row_t r;
+    uint8_t w[RFM_MOVE_NLEDS][3];
+    uint8_t pk[RFM_MOVE_LOOP_PEAKS];
+    int i;
+    fresh_caps(LCAPS);
+    hold_track(3), press(MR_CC_SAMPLE), track(3, 0), rest();   /* (Track 4 held + Sample: the app) */
+    rfm_move_smp_offer(&M, 0, 0, 0x7, 0);
+    CHECK(M.smp.open);
+    memset(&r, 0, sizeof r);
+    r.id = 77, r.kind = RFM_MOVE_SMP_ROW_TAKE, r.src = RFM_MOVE_SMP_SRC_INPUT, r.frames = 48000, r.rate = 48000;
+    M.smp.cur = r, M.smp.scr = 1, M.smp.ai = 0;         /* (a take's actions: Play .. To Kit, To Looper, Delete) */
+    for (i = 0; i < 7; i++)
+        jog(1);
+    screen();
+    dump("b2_tolooper");
+    jog_click();
+    CHECK(!M.smp.open && rfmv_loop_active(&M) && M.loop.pend_take == 77);
+    rest(), clear();
+    leds(w);
+    tap(2, 4);
+    a = last(RFM_MOVE_ACT_LOOP_FILE);
+    CHECK(a && a->index == 20 && a->value == RFM_MOVE_KIT_PL_TAKES && a->take == 77 && !M.loop.pend_take &&
+          !count(RFM_MOVE_ACT_LOOP_REC) && !count(RFM_MOVE_ACT_LOOP_LAUNCH) && M.loop.cur == 20);
+    memset(pk, 90, sizeof pk);
+    rfm_move_loop_recorded(&M, 20, RFM_MOVE_LOOP_OK, "@/Loops/Take 77.wav", 88200, 44100, 1, 1200, RFM_MOVE_LOOP_PEAKS, pk);
+    CHECK(M.loop.slot[20].v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_BEATS && M.loop.und);
+    /* a recording keeps Repitch (it is at the tempo) */
+    loop_in(21, 1);
+    CHECK(M.loop.slot[21].v[RFM_MOVE_LOOP_P_WARP] == RFM_MOVE_LOOP_W_REPITCH);
+    /* Back while a take waits: nothing */
+    rfmv_loop_to(&M, 78);
+    press(MR_CC_BACK);
+    CHECK(!M.loop.pend_take);
+}
+
 int main(void)
 {
     t_cap();
@@ -1196,5 +1235,6 @@ int main(void)
     t_b2_session();
     t_b2_sample();
     t_b2_migrate();
+    t_b2_to_looper();
     return check_done("move_looper");
 }

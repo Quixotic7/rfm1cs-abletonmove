@@ -520,6 +520,7 @@ int rfmv_kit_held_pop(const rfm_move_t *m, int *abs, int *v, int *has);   /* (20
 void rfmv_kit_page_cells(const rfm_move_t *m, int *n, int *cur);   /* .. its pages shown, the one shown */
 /* ---- looper.c: (looper stage 1) the looper (RFM_MOVE_CAP_LOOPER) */
 int rfmv_loop_cap(const rfm_move_t *m);
+void rfmv_loop_to(rfm_move_t *m, uint32_t take);     /* (hf_looper_11) a take waits for its slot: the Looper view */
 void rfmv_loop_init(rfm_move_t *m);                     /* (rfm_move_init) an empty looper */
 void rfmv_loop_caps(rfm_move_t *m, int was);            /* the caps set (was: the looper's before) */
 int rfmv_loop_active(const rfm_move_t *m);              /* the Looper view is the view */

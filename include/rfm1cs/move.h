@@ -1861,6 +1861,8 @@ typedef struct {                                        /* (RAM, looper.c) */
     uint32_t pend;                                      /* the pads whose release launches their loop */
     uint8_t sarm;                                       /* (hf_cross_3) Sample pressed alone: armed, the next slot pad
                                                          * records into its slot (full or not) */
+    uint32_t pend_take;                                 /* (hf_looper_11) a take's To Looper: the next slot pad loads
+                                                         * it (the slots blinking) */
     uint16_t st_down;                                   /* step keys down */
     int8_t ask[RFM_MOVE_LOOP_LANES];                    /* a launch asked, not in the host's status yet: a scene, 8 a
                                                          * stop, -1 none */
