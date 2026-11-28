@@ -2261,6 +2261,8 @@ static void input(rfm_move_t *m, const mr_event_t *ev, uint32_t now_ms)
             m->say_jogstart = 1;
         m->jog_touch = (uint8_t)(ev->value != 0);
     }
+    if (ev->type == MR_EV_PAD && ev->value > 0 && !m->seq.projects && !m->track_held && !rfmv_loop_active(m) && !rfmv_st_on(m))
+        rfmv_loop_pads(m, rfmv_kit_active(m));         /* (hf_looper_6) what the pads play: the looper's Pads source */
     if (rfmv_global_input(m, ev))                       /* (0.6.2) Global settings owns the controls while open */
         return;
     if (rfmv_loop_to_input(m, ev))                      /* (looper round 2, item 9) the step looper: the step keys (not

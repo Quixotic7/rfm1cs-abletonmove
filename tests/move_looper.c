@@ -1219,6 +1219,35 @@ static void t_b2_to_looper(void)
     CHECK(!M.loop.pend_take);
 }
 
+/* hf_looper_6 (tried): a lane's Source Pads: what the pads played last, the kit included (the host gets it resolved);
+ * its sign on the recording's screen */
+static void t_b2_pads(void)
+{
+    const rfm_move_act_t *a;
+    fresh_caps(LCAPS);
+    hold_track(3), hit(26), track(3, 0), rest();        /* (Track 4 held + pad 3: the Kit view) */
+    CHECK(rfmv_kit_active(&M));
+    hit(0);                                             /* (a kit pad played) */
+    hold_track(3), hit(27), track(3, 0), rest();        /* (the Looper view) */
+    CHECK(rfmv_loop_active(&M) && M.loop.pads_kit);
+    M.loop.lane[0][RFM_MOVE_LOOP_L_SOURCE] = RFM_MOVE_LOOP_SRC_PADS;
+    M.loop.page = 3;
+    clear(), tap(0, 0);
+    a = last(RFM_MOVE_ACT_LOOP_REC);
+    CHECK(a && a->param == RFM_MOVE_LOOP_R_START && a->vel == RFM_MOVE_LOOP_SRC_KIT);
+    screen();
+    dump("b2_pads");
+    CHECK(lit_n(32, 0, 40, 12) > 10);                   /* (the pad's mark, then K) */
+    tap(0, 0);                                          /* (cancelled) */
+    tap_track(0), rest();                               /* (the FM-1 layout: a pad plays the firmware) */
+    hit(5);
+    CHECK(!M.loop.pads_kit);
+    hold_track(3), hit(27), track(3, 0), rest();
+    clear(), tap(0, 0);
+    a = last(RFM_MOVE_ACT_LOOP_REC);
+    CHECK(a && a->vel == RFM_MOVE_LOOP_SRC_PLAYED && a->slot == M.fw.active);
+}
+
 int main(void)
 {
     t_cap();
@@ -1236,5 +1265,6 @@ int main(void)
     t_b2_sample();
     t_b2_migrate();
     t_b2_to_looper();
+    t_b2_pads();
     return check_done("move_looper");
 }

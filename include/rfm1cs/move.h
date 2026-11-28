@@ -435,7 +435,9 @@ enum { RFM_MOVE_LOOP_W_REPITCH, RFM_MOVE_LOOP_W_OFF, RFM_MOVE_LOOP_W_GRAINS, RFM
 enum { RFM_MOVE_LOOP_L_SOURCE, RFM_MOVE_LOOP_L_LENGTH, RFM_MOVE_LOOP_L_LEVEL, RFM_MOVE_LOOP_L_N };
 enum { RFM_MOVE_LOOP_SRC_PLAYED, RFM_MOVE_LOOP_SRC_TRACK1, RFM_MOVE_LOOP_SRC_TRACK2, RFM_MOVE_LOOP_SRC_TRACK3,
        RFM_MOVE_LOOP_SRC_KIT, RFM_MOVE_LOOP_SRC_INPUT, RFM_MOVE_LOOP_SRC_MIX, RFM_MOVE_LOOP_SRC_LOOPS,
-       RFM_MOVE_LOOP_SRC_N };                           /* Played: the firmware the Track buttons chose last; Track
+       RFM_MOVE_LOOP_SRC_PADS, RFM_MOVE_LOOP_SRC_N };   /* (2026-11-27, hf_looper_6, tried: Pads, what the pads played
+                                                         * last, the kit included: the core sends it resolved, Kit or
+                                                         * Played, so a host never sees it) */                           /* Played: the firmware the Track buttons chose last; Track
                                                          * 1..3 a slot dry; Kit the kit's output; Input; Mix: the
                                                          * slots and the kit at their levels, before the FX returns
                                                          * (no loops); Loops: the looper's own output (a bounce) */
@@ -1861,6 +1863,7 @@ typedef struct {                                        /* (RAM, looper.c) */
     uint32_t pend;                                      /* the pads whose release launches their loop */
     uint8_t sarm;                                       /* (hf_cross_3) Sample pressed alone: armed, the next slot pad
                                                          * records into its slot (full or not) */
+    uint8_t pads_kit;                                   /* (hf_looper_6) the pads played the kit last (else a firmware) */
     uint32_t pend_take;                                 /* (hf_looper_11) a take's To Looper: the next slot pad loads
                                                          * it (the slots blinking) */
     uint16_t st_down;                                   /* step keys down */

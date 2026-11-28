@@ -124,7 +124,7 @@ static const uint8_t WARP_ORDER[RFM_MOVE_LOOP_W_N] = { RFM_MOVE_LOOP_W_OFF, RFM_
                                                        RFM_MOVE_LOOP_W_BEATS };
 static const char *const WARP_NAME[RFM_MOVE_LOOP_W_N] = { "Repitch", "Off", "Grains", "Beats" };
 static const char *const SRC_NAME[RFM_MOVE_LOOP_SRC_N] = { "Played", "Track 1", "Track 2", "Track 3", "Kit", "Input",
-                                                           "Mix", "Loops" };
+                                                           "Mix", "Loops", "Pads" };
 static const uint8_t LEN_BARS[RFM_MOVE_LOOP_LENGTHS] = { 0, 1, 2, 4, 8, 16 };
 #define PG_CELL 28
 #define PG_SLIDE_MS 150
@@ -151,6 +151,15 @@ int rfmv_loop_shown(const rfm_move_t *m)
 }
 int rfm_move_loop_shown(const rfm_move_t *m) { return rfmv_loop_shown(m) && !m->track_held && !m->seq.fill; }
 static int running(const rfm_move_t *m) { return m->seq.playing || m->seq.start_pending; }
+/* (hf_looper_6, tried; easy to take out) a lane's Source as the host gets it: Pads is what the pads played last, the
+ * kit (Kit) or a firmware (Played) */
+static int src_res(const rfm_move_t *m, int src)
+{
+    if (src == RFM_MOVE_LOOP_SRC_PADS)
+        return m->loop.pads_kit ? RFM_MOVE_LOOP_SRC_KIT : RFM_MOVE_LOOP_SRC_PLAYED;
+    return src;
+}
+void rfmv_loop_pads(rfm_move_t *m, int kit) { m->loop.pads_kit = (uint8_t)(kit != 0); }
 static void slot_name(int s, char *o, int cap) { snprintf(o, (size_t)cap, "%d-%d", lane_of(s) + 1, scene_of(s) + 1); }
 static int loop_steps(const rfm_move_loop_slot_t *d) { return d->bars ? d->bars * RFM_MOVE_LOOP_STEPS : RFM_MOVE_LOOP_STEPS; }
 static void defaults(int32_t v[RFM_MOVE_LOOP_P_N], int bars)
@@ -206,9 +215,11 @@ static void send_set(rfm_move_t *m, int s, int p)
     else
         act(m, RFM_MOVE_ACT_LOOP_SET, s, 0, 0, CSL(m, s)->v[p], p, 0, NULL);
 }
+static int src_res(const rfm_move_t *m, int src);
 static void send_lane(rfm_move_t *m, int l, int p)
 {
-    act(m, RFM_MOVE_ACT_LOOP_SET, RFM_MOVE_LOOP_LANE0 + l, 0, 0, m->loop.lane[l][p], p, 0, NULL);
+    const int v = p == RFM_MOVE_LOOP_L_SOURCE ? src_res(m, m->loop.lane[l][p]) : m->loop.lane[l][p];
+    act(m, RFM_MOVE_ACT_LOOP_SET, RFM_MOVE_LOOP_LANE0 + l, 0, 0, v, p, 0, NULL);
 }
 static void send_mix(rfm_move_t *m)
 {
@@ -652,7 +663,7 @@ static void rec_start(rfm_move_t *m, int s)
         else if (rec_state(m, o) == RFM_MOVE_LOOP_RS_RECORDING)
             rec_end(m, o);
     }
-    act(m, RFM_MOVE_ACT_LOOP_REC, s, 1, t->lane[l][RFM_MOVE_LOOP_L_SOURCE],
+    act(m, RFM_MOVE_ACT_LOOP_REC, s, 1, src_res(m, t->lane[l][RFM_MOVE_LOOP_L_SOURCE]),
         LEN_BARS[t->lane[l][RFM_MOVE_LOOP_L_LENGTH] % RFM_MOVE_LOOP_LENGTHS], RFM_MOVE_LOOP_R_START, 0, NULL);
     t->rs[s] = RFM_MOVE_LOOP_RS_ARMED;
     t->und_rec = (uint8_t)(s + 1), t->und_rec_was = t->slot[s];
@@ -2011,7 +2022,12 @@ static void src_text_l(const rfm_move_t *m, int src, char *o, int cap, int lng)
 {
     if (src == RFM_MOVE_LOOP_SRC_PLAYED)
         snprintf(o, (size_t)cap, lng ? "Played %d" : "Track %d", m->fw.active % 3 + 1);
-    else
+    else if (src == RFM_MOVE_LOOP_SRC_PADS) {           /* (hf_looper_6: what it means now) */
+        if (m->loop.pads_kit)
+            snprintf(o, (size_t)cap, "Pads K");
+        else
+            snprintf(o, (size_t)cap, "Pads %d", m->fw.active % 3 + 1);
+    } else
         snprintf(o, (size_t)cap, "%s", SRC_NAME[clampi(src, 0, RFM_MOVE_LOOP_SRC_N - 1)]);
 }
 static void src_text(const rfm_move_t *m, int src, char *o, int cap) { src_text_l(m, src, o, cap, 0); }
@@ -2101,6 +2117,10 @@ static void loopermix_page(const rfm_move_t *m, mr_canvas_t *cv)
 static void src_sign(const rfm_move_t *m, mr_canvas_t *cv, int src, int x, int y)
 {
     char s[4];
+    if (src == RFM_MOVE_LOOP_SRC_PADS) {                /* (hf_looper_6) Pads: a pad's mark, then what it means now */
+        v2_O(cv, x, y + 3, 6, 6, 1), v2_R(cv, x + 2, y + 5, 2, 2, 1);
+        x += 8, src = src_res(m, src);
+    }
     if (src == RFM_MOVE_LOOP_SRC_INPUT) {
         ic(cv, I_IN, x, y + 1, 1);
         return;
@@ -2719,7 +2739,7 @@ static void to_key(rfm_move_t *m, int i)
         if (t->to_dub[l])
             to_dub_off(m, l);
         else if (plays && !rs && has_loop(CSL(m, s))) {
-            act(m, RFM_MOVE_ACT_LOOP_DUB, s, 1, t->lane[l][RFM_MOVE_LOOP_L_SOURCE], 0, 0, 0, NULL);
+            act(m, RFM_MOVE_ACT_LOOP_DUB, s, 1, src_res(m, t->lane[l][RFM_MOVE_LOOP_L_SOURCE]), 0, 0, 0, NULL);
             t->to_dub[l] = (uint8_t)(s + 1);
             t->und_rec = (uint8_t)(s + 1), t->und_rec_was = t->slot[s];
             to_say(m, l, "Dub on");
