@@ -282,7 +282,8 @@ static void t_record(void)
     CHECK(is_rgb(w[L_PAD0 + sp(1, 2)], 255, 255, 255)); /* (the chosen slot white) */
     M.loop.cur = 0;
     leds(w);
-    CHECK(is_rgb(w[L_PAD0 + sp(1, 2)], 0, 210 * 90 / 256, 190 * 90 / 256));   /* (a loop: dim teal) */
+    CHECK(is_rgb(w[L_PAD0 + sp(1, 2)], 40 * 70 / 256, 120 * 70 / 256, 255 * 70 / 256));   /* (a loop: its lane's colour
+                                                         * dim: lane 2 is Track 2's blue, hf_cross_5) */
     CHECK(!lit(w[L_PAD0 + sp(0, 0)]) || M.loop.cur == 0);
     /* Undo: the slot empty again */
     clear();
@@ -347,7 +348,8 @@ static void t_launch(void)
     a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
     CHECK(a && a->index == 1 && a->down == 1 && a->value == RFM_MOVE_LQ_BAR && M.loop.ask[0] == 1);
     leds(w);
-    CHECK(lit(w[L_PAD0 + sp(0, 1)]) && !w[L_PAD0 + sp(0, 1)][0]);   /* (lined up: green, blinking) */
+    CHECK(lit(w[L_PAD0 + sp(0, 1)]) && w[L_PAD0 + sp(0, 1)][0] > w[L_PAD0 + sp(0, 1)][2]);   /* (lined up: lane 1's
+                                                         * orange, blinking) */
     tap(0, 1);                                          /* (a double click: now) */
     a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
     CHECK(a && a->index == 1 && a->down == 1 && a->value == RFM_MOVE_LQ_INSTANT);
@@ -355,7 +357,7 @@ static void t_launch(void)
     st_reset(), ST.lane[0].play = 1, ST.lane[0].pos = 30000, st_send();
     CHECK(M.loop.ask[0] == -1);
     leds(w);
-    CHECK(is_rgb(w[L_PAD0 + sp(0, 1)], 0, 255, 60));     /* (playing: green) */
+    CHECK(is_rgb(w[L_PAD0 + sp(0, 1)], 255, 120, 0));    /* (playing: lane 1's orange, full: Track 1's) */
     rest(), clear();
     tap(0, 1);
     a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
@@ -850,10 +852,12 @@ static void t_steploop(void)
     dump("to_card");
     CHECK(lit_n(0, 0, 128, 16) > 60 && lit_n(0, 18, 128, 64) > 150);
     rest(), clear();
-    /* the colours: Okabe-Ito, a lane a group, very dim while empty */
+    /* the colours (hf_cross_5): a lane a group in the Track's beside its row: orange, blue, yellow, teal */
     leds(w);
-    CHECK(lit(w[L_STEP0 + 0]) && w[L_STEP0 + 0][2] > w[L_STEP0 + 0][0]);   /* (blue) */
-    CHECK(w[L_STEP0 + 4][0] > w[L_STEP0 + 4][2]);       /* (orange) */
+    CHECK(lit(w[L_STEP0 + 0]) && w[L_STEP0 + 0][0] > w[L_STEP0 + 0][2]);   /* (orange) */
+    CHECK(w[L_STEP0 + 4][2] > w[L_STEP0 + 4][0]);       /* (blue) */
+    CHECK(w[L_STEP0 + 8][0] && w[L_STEP0 + 8][1] && !w[L_STEP0 + 8][2]);   /* (yellow) */
+    CHECK(!w[L_STEP0 + 12][0] && w[L_STEP0 + 12][1] && w[L_STEP0 + 12][2]);   /* (teal) */
     /* key 1 of lane 1: records at the bar into the lane's first empty slot; stopped: the transport starts */
     tap_step(0);
     a = last(RFM_MOVE_ACT_LOOP_REC);
@@ -880,7 +884,7 @@ static void t_steploop(void)
     st_send();
     rest();
     leds(w);
-    CHECK(is_rgb(w[L_STEP0 + 2], 0, 114, 178) && !is_rgb(w[L_STEP0 + 0], 0, 114, 178) && lit(w[L_STEP0 + 0]));   /* (its
+    CHECK(is_rgb(w[L_STEP0 + 2], 255, 120, 0) && !is_rgb(w[L_STEP0 + 0], 255, 120, 0) && lit(w[L_STEP0 + 0]));   /* (its
                                                          * third quarter: key 3 bright, the others dim) */
     /* key 2: overdub on / off (its answer keeps the loop's settings; one Undo) */
     clear();
@@ -995,6 +999,47 @@ static void t_steploop(void)
     }
 }
 
+/* ---- (2026-11-27, the musician's review, batch 2) */
+/* hf_cross_5: the grid's rows in the lanes' colours (the Track beside each row); hf_looper_12: the Loops page's rows
+ * start with a lane mark and the scene's place, no digit; hf_looper_8: the Record page's lane large top right, its
+ * lane knobs in its colour */
+static void t_b2_colours(void)
+{
+    uint8_t w[RFM_MOVE_NLEDS][3];
+    int l;
+    looper_view();
+    for (l = 0; l < 4; l++)
+        loop_in(l * 8 + 1, 1);
+    st_reset();
+    for (l = 0; l < 4; l++)
+        ST.lane[l].play = 1;
+    st_send();
+    M.loop.cur = 7;                                     /* (an empty slot chosen: none white) */
+    leds(w);
+    CHECK(is_rgb(w[L_PAD0 + sp(0, 1)], 255, 120, 0) && is_rgb(w[L_PAD0 + sp(1, 1)], 40, 120, 255) &&
+          is_rgb(w[L_PAD0 + sp(2, 1)], 255, 200, 0) && is_rgb(w[L_PAD0 + sp(3, 1)], 0, 210, 190));
+    for (l = 0; l < 3; l++)                             /* (each lane the colour of the Track beside it) */
+        CHECK(is_rgb(w[L_PAD0 + sp(l, 1)], RFMV_SLOT_RGB[l].r, RFMV_SLOT_RGB[l].g, RFMV_SLOT_RGB[l].b));
+    /* the Loops page: lane 2 plays scene 2 (its block at x 7..9), lane 3 waits for scene 5 (hollow) */
+    ST.lane[2].next = 4, st_send();
+    M.loop.page = 0;
+    rest();
+    screen();
+    dump("b2_loops");
+    CHECK(lit_n(7, 16 + 3, 10, 16 + 12) == 27 && !lit_n(5, 16 + 3, 7, 16 + 7));   /* (lane 2: scene 2's block) */
+    CHECK(px(1, 16 + 2 + 3) && px(2, 16 + 2 + 3) && !px(2, 16 + 2));   /* (lane 2's mark: its cell, the second) */
+    CHECK(px(13, 32 + 3) && !px(13, 32 + 6));           /* (lane 3: scene 5 hollow, lined up) */
+    /* the Record page: lane 3's number on a bar top right; knobs 1, 2 in lane 3's yellow */
+    M.loop.cur = 2 * 8 + 4, M.loop.page = 2;
+    rest();
+    screen();
+    dump("b2_recpage");
+    CHECK(lit_n(106, 0, 128, 17) > 250 && lit_n(106, 0, 128, 17) < 22 * 17);   /* (the bar, the digit cut out) */
+    leds(w);
+    CHECK(w[L_RING0][0] && w[L_RING0][1] && !w[L_RING0][2] && w[L_RING0 + 1][0] && !w[L_RING0 + 1][2] &&
+          !w[L_RING0 + 2][0]);                          /* (Source, Length: yellow; Count-in teal) */
+}
+
 int main(void)
 {
     t_cap();
@@ -1007,5 +1052,6 @@ int main(void)
     t_project();
     t_round2();
     t_steploop();
+    t_b2_colours();
     return check_done("move_looper");
 }

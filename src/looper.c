@@ -32,7 +32,12 @@
 typedef rfmv_rgb_t rgb_t;
 
 static const rgb_t LOOPC = { 0, 210, 190 };             /* the looper's colour (card lp_colour: teal) */
-static const rgb_t LGREEN = { 0, 255, 60 };             /* playing (the mock-up's green) */
+static const rgb_t LGREEN = { 0, 255, 60 };             /* (the scenes' steps: playing green) */
+/* (2026-11-27, the musician's review hf_cross_5) a lane's colour, everywhere a lane shows (the grid's rows, the step
+ * looper's groups, the Record page's knobs): the Track button beside its row (lane 1 the top row, beside Track 1):
+ * lanes 1..3 the slots' orange, blue, yellow, lane 4 Track 4's teal in the Looper view. So a colour means one thing:
+ * the Track buttons are the legend, nothing collides with them; neighbours stay apart for colour-blind players */
+static rgb_t lane_rgb(int l) { return l >= 0 && l < 3 ? RFMV_SLOT_RGB[l] : LOOPC; }
 #define LANES RFM_MOVE_LOOP_LANES
 #define SCENES RFM_MOVE_LOOP_SCENES
 #define NSLOT RFM_MOVE_LOOP_SLOTS
@@ -1572,21 +1577,22 @@ static rgb_t slot_rgb(const rfm_move_t *m, int s)
 {
     const rfm_move_loop_slot_t *d = CSL(m, s);
     const int l = lane_of(s), rs = rec_state(m, s);
+    const rgb_t lc = lane_rgb(l);
     if (rs == RFM_MOVE_LOOP_RS_ARMED)
         return blink(m, 500) ? RFMV_RED : sc(RFMV_RED, 40);
     if (rs)
         return RFMV_RED;
     if (!has_loop(d))
         return RFMV_OFF;
-    if (lane_play(m, l) == scene_of(s)) {
+    if (lane_play(m, l) == scene_of(s)) {               /* (hf_cross_5: the lane's colour, full while it plays) */
         const int nx = lane_next(m, l);
         if (nx >= 0 && nx != scene_of(s))
-            return blink(m, 400) ? sc(LOOPC, 200) : sc(LOOPC, 50);   /* (about to stop) */
-        return d->v[RFM_MOVE_LOOP_P_MUTE] ? sc(LGREEN, 70) : LGREEN;
+            return blink(m, 400) ? sc(lc, 200) : sc(lc, 30);   /* (about to stop) */
+        return d->v[RFM_MOVE_LOOP_P_MUTE] ? sc(RFMV_WHITE, 110) : lc;
     }
     if (lane_next(m, l) == scene_of(s))
-        return blink(m, 400) ? LGREEN : sc(LGREEN, 40);   /* (lined up) */
-    return d->v[RFM_MOVE_LOOP_P_MUTE] ? sc(RFMV_WHITE, 40) : sc(LOOPC, 90);
+        return blink(m, 400) ? lc : sc(lc, 40);         /* (lined up) */
+    return d->v[RFM_MOVE_LOOP_P_MUTE] ? sc(RFMV_WHITE, 40) : sc(lc, 70);
 }
 void rfmv_loop_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t wv[13])
 {
@@ -1622,8 +1628,12 @@ void rfmv_loop_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t wv[13])
             c[L_STEP0 + i] = v;
         }
     }
-    for (i = 0; i < 8; i++)
-        c[L_RING0 + i] = knob_job(m, i) < 0 ? RFMV_OFF : (t->kdown >> i & 1) || t->kpop == i ? RFMV_WHITE : sc(LOOPC, 150);
+    for (i = 0; i < 8; i++) {                           /* (hf_cross_5, hf_looper_8: a lane's own knob in the lane's
+                                                         * colour: the Record page's Source, Length; the lanes' levels) */
+        const int j = knob_job(m, i);
+        const int ln = j == KL_SOURCE || j == KL_LENGTH ? lane_of(t->cur) : j >= KL_LVL0 && j < KL_LVL0 + LANES ? j - KL_LVL0 : -1;
+        c[L_RING0 + i] = j < 0 ? RFMV_OFF : (t->kdown >> i & 1) || t->kpop == i ? RFMV_WHITE : sc(ln >= 0 ? lane_rgb(ln) : LOOPC, 150);
+    }
     wv[W_COPY] = wv[W_COPY] > 60 ? wv[W_COPY] : 60;
     wv[W_DELETE] = wv[W_DELETE] > 60 ? wv[W_DELETE] : 60;
     wv[W_UNDO] = t->und ? 100 : wv[W_UNDO];
@@ -1744,21 +1754,44 @@ static int bars_of_len(const rfm_move_loop_slot_t *d)
     const int st = d->v[RFM_MOVE_LOOP_P_LENGTH];
     return st >= RFM_MOVE_LOOP_STEPS ? (st + RFM_MOVE_LOOP_STEPS - 1) / RFM_MOVE_LOOP_STEPS : 1;
 }
+/* (hf_looper_12) a row's start on the Loops page: the lane's mark (four cells stacked, its own filled: a lane tick, not
+ * a digit) and, when sc >= 0, the scene as a place in a row of eight (its cell a block; hollow: lined up) */
+static void lane_mark(mr_canvas_t *cv, int l, int y)
+{
+    int k;
+    for (k = 0; k < LANES; k++)
+        if (k == l)
+            v2_R(cv, 0, y + 2 + 3 * k, 3, 2, 1);
+        else
+            v2_px(cv, 1, y + 2 + 3 * k, 1);
+}
+static void scene_place(mr_canvas_t *cv, int sc_, int y, int hollow)
+{
+    int i;
+    for (i = 0; i < SCENES; i++)
+        v2_px(cv, 6 + 2 * i, y + 7, 1);
+    if (sc_ < 0 || sc_ >= SCENES)
+        return;
+    if (hollow)
+        v2_R(cv, 5 + 2 * sc_, y + 3, 3, 1, 1), v2_R(cv, 5 + 2 * sc_, y + 11, 3, 1, 1);
+    else
+        v2_R(cv, 5 + 2 * sc_, y + 3, 3, 9, 1);
+}
 /* the Loops page: a lane a row (16 px) */
 static void lanes_page(const rfm_move_t *m, mr_canvas_t *cv)
 {
     const rfm_move_loop_t *t = &m->loop;
     int l, i;
     for (l = 0; l < LANES; l++) {
-        const int y = l * 16, x0 = 18, w = 110, pl = lane_play(m, l), nx = lane_next(m, l);
+        const int y = l * 16, x0 = 24, w = 104, pl = lane_play(m, l), nx = lane_next(m, l);
         int rs = -1, s;
-        char sv[4];
+        lane_mark(cv, l, y);
         for (s = l * SCENES; s < (l + 1) * SCENES; s++)
             if (rec_state(m, s) == RFM_MOVE_LOOP_RS_RECORDING || rec_state(m, s) == RFM_MOVE_LOOP_RS_ENDING)
                 rs = s;
         if (rs >= 0) {                                  /* recording: the dot, the wave growing over the bar */
             const int npk = t->st_ok ? t->st.npk : 0, fill = npk * w / RFM_MOVE_LOOP_RPEAKS;
-            ic(cv, I_DOT, 2, y + 2, 1);
+            ic(cv, I_DOT, 8, y + 2, 1);
             for (i = 0; i < npk; i++) {
                 const int x = x0 + i * w / RFM_MOVE_LOOP_RPEAKS, a = 1 + t->st.pk[i] * 5 / 255;
                 v2_R(cv, x, y + 7 - a, 1, a * 2, 1);
@@ -1766,23 +1799,23 @@ static void lanes_page(const rfm_move_t *m, mr_canvas_t *cv)
             v2_dotH(cv, x0 + fill, y + 7, w - fill);
             continue;
         }
-        if (nx >= 0 && nx != pl) {                      /* waiting: the scene it goes to (- a stop), dashed, the beats */
-            snprintf(sv, sizeof sv, nx == STOP ? "-" : "%d", nx + 1);
-            v2_T(cv, 2, y + 1, sv, 2, 1);
+        if (nx >= 0 && nx != pl) {                      /* waiting: the scene it goes to (hollow; a stop: none), dashed,
+                                                         * the beats */
+            scene_place(cv, nx == STOP ? -1 : nx, y, 1);
             v2_dashO(cv, x0, y + 2, w - 2, 11);
             for (i = 0; i < 4; i++)
                 v2_R(cv, x0 + 8 + i * 8, y + 6, 4, 3, running(m) && i <= (t->st_ok ? t->st.beat : 0) ? 1 : 0);
             continue;
         }
         if (pl < 0) {                                   /* stopped: a line */
+            scene_place(cv, -1, y, 0);
             v2_dotH(cv, x0, y + 7, w);
             continue;
         }
-        {                                               /* playing: its scene, its bars, filled as it plays */
+        {                                               /* playing: its scene's place, its bars, filled as it plays */
             const rfm_move_loop_slot_t *d = CSL(m, l * SCENES + pl);
             const int n = clampi(bars_of_len(d), 1, 16), fill = t->st_ok ? (int)((long)w * t->st.lane[l].pos / 65536) : 0;
-            snprintf(sv, sizeof sv, "%d", pl + 1);
-            v2_T(cv, 2, y + 1, sv, 2, 1);
+            scene_place(cv, pl, y, 0);
             for (i = 0; i < n; i++)
                 v2_R(cv, x0 + i * w / n, y + 2, 1, 11, 1);
             v2_R(cv, x0 + w - 1, y + 2, 1, 11, 1);
@@ -1883,6 +1916,13 @@ static void record_page(const rfm_move_t *m, mr_canvas_t *cv)
     }
     if (m->loop.to_on)
         v2_T(cv, 110, 54, "STP", 1, 1);                 /* (the step keys' takeover on) */
+    {                                                   /* (hf_looper_8) its lane, large, on a bar top right (its colour:
+                                                         * knobs 1 and 2, the lane's) */
+        char n[4];
+        snprintf(n, sizeof n, "%d", l + 1);
+        v2_R(cv, 106, 0, 22, 17, 1);
+        v2_TC(cv, 117, 1, n, 2, 0);
+    }
 }
 static void fader(mr_canvas_t *cv, int x, int level, int pan, int hollow)
 {
@@ -2436,8 +2476,8 @@ int rfmv_loop_tab_timed(const rfm_move_t *m)
 /* ================================================================ (round 2, item 9) the step looper === */
 /* The owner's: "a looper mode takeover feature you could enable that takes over the step keys. So I could basically jam
  * inside a firmware and quickly record loops using the step keys", "similar to using a dedicated looper pedal". Steps
- * 1-4, 5-8, 9-12, 13-16 are lanes 1..4, each group in its own Okabe-Ito colour (blue, orange, bluish green, reddish
- * purple: neighbours far apart for colour-blind players). In a group: key 1 the pedal (empty or stopped: records at the
+ * 1-4, 5-8, 9-12, 13-16 are lanes 1..4, each group in its lane's colour (hf_cross_5: the Track beside the lane's row:
+ * orange, blue, yellow, teal; was Okabe-Ito blue, orange, bluish green, reddish purple). In a group: key 1 the pedal (empty or stopped: records at the
  * bar, over the lane's slot (Undo), stopped: the transport with the Count-in; armed: cancelled; recording: it ends at
  * the bar and plays at once; playing: an overdub ends), key 2 Overdub (on / off from the press, one Undo), key 3
  * Replace (records over the playing loop from the next bar), key 4 a tap: play / stop the lane at the launch time (a
@@ -2451,7 +2491,6 @@ int rfmv_loop_tab_timed(const rfm_move_t *m)
  * Record page's knob 6; a full-screen card says it and the keys. The group shows its loop's place: a key a quarter of
  * the loop, the one now bright; recording: the bars as red keys, the one now blinking; overdub: the key now blinking
  * fast; waiting: blinking; a loop stopped: dim; empty: off. */
-static const rgb_t TO_RGB[LANES] = { { 0, 114, 178 }, { 230, 159, 0 }, { 0, 158, 115 }, { 204, 121, 167 } };
 #define TO_CARD_MS 1500
 #define TO_OVL_MS 1200
 static const char *const TO_KEY[4] = { "Rec", "Dub", "Replace", "Play" };   /* (key 4 held: Next) */
@@ -2683,7 +2722,7 @@ void rfmv_loop_to_leds(const rfm_move_t *m, rgb_t c[L_WHITE0])
     if (!rfmv_loop_to_steps(m) || (m->seq.mods & SEQ_M_SHIFT) || m->track_held)
         return;                                         /* (Shift, a Track held: the shortcuts' lights) */
     for (l = 0; l < LANES; l++) {
-        const rgb_t lc = TO_RGB[l];
+        const rgb_t lc = lane_rgb(l);
         const int s = to_slot(m, l), rs = rec_state(m, s), pl = lane_play(m, l), nx = lane_next(m, l);
         int any = 0, j;
         rgb_t v[4];
