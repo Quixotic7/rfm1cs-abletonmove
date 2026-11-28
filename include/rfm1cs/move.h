@@ -415,7 +415,7 @@ enum { RFM_MOVE_LOOP_R_START, RFM_MOVE_LOOP_R_END, RFM_MOVE_LOOP_R_CANCEL };
                                                          * 16 M frames) */
 #define RFM_MOVE_LOOP_MAX_STEPS 1024                    /* (round 2) Length (Steps) 1..1024 */
 #define RFM_MOVE_LOOP_MAX_BARS 64
-#define RFM_MOVE_LOOP_SLIDE_MS 400                      /* a slide down a column: the pad below pressed this soon */
+#define RFM_MOVE_LOOP_SLIDE_MS 400                      /* (unused since the vertical lanes, 2026-11-28: was the slide) */
 /* a loop's settings (LOOP_SET's param): Start (round 2: unused, 0; version 19's step offset becomes the markers),
  * Length (round 2: Steps 1..RFM_MOVE_LOOP_MAX_STEPS: the markers' region fills exactly this many steps at the tempo
  * now), Pitch (cents -2400..2400), Reverse 0/1, Warp (RFM_MOVE_LOOP_W_*), Level 0..127 (100 = 0 dB), Pan 0..127 (64
