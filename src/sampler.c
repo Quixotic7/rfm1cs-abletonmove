@@ -31,10 +31,15 @@ static const char *const SRC_NAME[RFM_MOVE_SMP_SRC_N] = { "Master", "Slot 1", "S
 static const char *const SRC_SIGN[RFM_MOVE_SMP_SRC_N] = { "M", "1", "2", "3", "", "S", "L", "K" };
 static const char *const MODE_NAME[RFM_MOVE_SMP_M_N] = { "Capture", "Bars", "Threshold", "Manual" };
 static const char *const TO_NAME[RFM_MOVE_SMP_TO_N] = { "Files", "Looper", "Kit" };
-static const char *const POP_NAME[RFM_MOVE_SMP_N] = { "Source", "Mode", "Length", "Threshold", "In Level", "Monitor",
-                                                      "To" };   /* ("Input level" is 130 px at 2x) */
-static const char *const SAY_NAME[RFM_MOVE_SMP_N] = { "Source", "Mode", "Length", "Threshold", "Input level", "Monitor",
-                                                      "To" };
+/* (2026-11-27, the musician's review hf_sampler_2, the owner's "share as many settings as possible between the looper
+ * and the sampler") a row after the host's settings: K_CIN, the Count-in, the looper's own (m->loop.cin, saved with the
+ * project): one setting for both, the sampler's Bars arm counts in with it (rfm_move_loop_count_in) */
+#define K_CIN RFM_MOVE_SMP_N
+#define NROW (RFM_MOVE_SMP_N + 1)
+static const char *const POP_NAME[NROW] = { "Source", "Mode", "Length", "Threshold", "In Level", "Monitor", "To",
+                                            "Count-in" };   /* ("Input level" is 130 px at 2x) */
+static const char *const SAY_NAME[NROW] = { "Source", "Mode", "Length", "Threshold", "Input level", "Monitor", "To",
+                                            "Count in" };
 static const char *const TAB_NAME[RFM_MOVE_SMP_TAB_N] = { "Record", "Takes", "Tools", "Loops" };
 static const char *const MONTH[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 static const char *const MONTH_SAY[12] = { "January", "February", "March", "April", "May", "June", "July", "August",
@@ -84,7 +89,9 @@ static icon_t I_FIN = { "..........#", ".........##", "........#.#", ".......#..
                         "....#.....#", "...#......#", "..#.......#", "###########", "..........." };
 static icon_t I_FOUT = { "#..........", "##.........", "#.#........", "#..#.......", "#...#......", "#....#.....",
                          "#.....#....", "#......#...", "#.......#..", "###########", "..........." };
-static icon_t *const ROW_ICON[RFM_MOVE_SMP_N] = { &I_SRC, &I_MODE, &I_LEN, &I_THR, &I_IN, &I_MON, &I_TO };
+static icon_t I_CIN = { "....###....", "....#.#....", "...#...#...", "...#..##...", "..#..#..#..", "..#.#...#..",
+                        ".#.......#.", ".#.......#.", "#.........#", "###########", "..........." };   /* (the looper's) */
+static icon_t *const ROW_ICON[NROW] = { &I_SRC, &I_MODE, &I_LEN, &I_THR, &I_IN, &I_MON, &I_TO, &I_CIN };
 static icon_t *const TAB_ICON[RFM_MOVE_SMP_TAB_N] = { &I_DOT, &I_LIST, &I_TRIM, &I_LOOP };
 static void ic(mr_canvas_t *cv, icon_t i, int x, int y, int v)
 {
@@ -179,8 +186,15 @@ static unsigned offered(const rfm_move_t *m, int k)    /* a list setting's value
 {
     return k == RFM_MOVE_SMP_SOURCE ? S(m)->srcs : S(m)->dests;
 }
+static int row_v(const rfm_move_t *m, int k) { return k == K_CIN ? m->loop.cin : m->s.smp[k]; }
+static int row_on(const rfm_move_t *m, int k) { return k == K_CIN ? rfmv_loop_cap(m) : (S(m)->sets >> k & 1); }
 static void put(rfm_move_t *m, int k, int v)            /* a setting changed: SMP_SET, the settings saved */
 {
+    if (k == K_CIN) {                                   /* (hf_sampler_2) the shared Count-in: the project's */
+        if (m->loop.cin != v)
+            m->loop.cin = (uint8_t)v, rfmv_seq_dirty(m);
+        return;
+    }
     if (m->s.smp[k] == v)
         return;
     m->s.smp[k] = (int8_t)v;
@@ -200,10 +214,10 @@ static void fit(rfm_move_t *m, int k)
 static void fit_row(rfm_move_t *m)
 {
     int k;
-    if (S(m)->sets >> S(m)->row & 1)
+    if (row_on(m, S(m)->row))
         return;
-    for (k = 0; k < RFM_MOVE_SMP_N && !(S(m)->sets >> k & 1); k++) {}
-    S(m)->row = (uint8_t)(k < RFM_MOVE_SMP_N ? k : 0);
+    for (k = 0; k < NROW && !row_on(m, k); k++) {}
+    S(m)->row = (uint8_t)(k < NROW ? k : 0);
 }
 static unsigned tabs(const rfm_move_t *m)
 {
@@ -524,8 +538,8 @@ static int nrows(const rfm_move_t *m, int *cur)          /* the rows offered; cu
 {
     int k, n = 0;
     *cur = 0;
-    for (k = 0; k < RFM_MOVE_SMP_N; k++)
-        if (S(m)->sets >> k & 1) {
+    for (k = 0; k < NROW; k++)
+        if (row_on(m, k)) {
             if (k == S(m)->row)
                 *cur = n;
             n++;
@@ -535,8 +549,8 @@ static int nrows(const rfm_move_t *m, int *cur)          /* the rows offered; cu
 static int row_at(const rfm_move_t *m, int i)           /* the i-th row offered */
 {
     int k;
-    for (k = 0; k < RFM_MOVE_SMP_N; k++)
-        if ((S(m)->sets >> k & 1) && i-- == 0)
+    for (k = 0; k < NROW; k++)
+        if (row_on(m, k) && i-- == 0)
             return k;
     return 0;
 }
@@ -556,6 +570,7 @@ static int stepv(const rfm_move_t *m, int k, int v, int d)   /* a value d detent
         return v;
     }
     switch (k) {
+    case K_CIN: return clampi(v + d, 0, RFM_MOVE_LOOP_COUNTINS - 1);
     case RFM_MOVE_SMP_MODE: return clampi(v + d, 0, RFM_MOVE_SMP_M_N - 1);
     case RFM_MOVE_SMP_LENGTH: return clampi(v + d, 0, RFM_MOVE_SMP_LENGTHS - 1);
     case RFM_MOVE_SMP_THRESHOLD: return clampi(v + d, RFM_MOVE_SMP_THR_MIN, 0);
@@ -656,7 +671,7 @@ static void turn(rfm_move_t *m, int d)
         return;
     }
     if (p->edit) {                                      /* the popup: the value, heard at once */
-        put(m, p->row, stepv(m, p->row, m->s.smp[p->row], d));
+        put(m, p->row, stepv(m, p->row, row_v(m, p->row), d));
         return;
     }
     if (p->picking) {                                   /* the tabs: the jog picks one */
@@ -1343,8 +1358,9 @@ void rfmv_smp_leds(const rfm_move_t *m, uint8_t w[RFM_MOVE_NLEDS][3])
 /* ================================================================ words === */
 static void val_text(const rfm_move_t *m, int k, int pop, char *o, int cap)
 {
-    const int v = m->s.smp[k];
+    const int v = row_v(m, k);
     switch (k) {
+    case K_CIN: snprintf(o, (size_t)cap, "%s", v == 0 ? "Off" : v == 1 ? "1 Bar" : "2 Bars"); break;
     case RFM_MOVE_SMP_SOURCE: snprintf(o, (size_t)cap, "%s", SRC_NAME[clampi(v, 0, RFM_MOVE_SMP_SRC_N - 1)]); break;
     case RFM_MOVE_SMP_MODE: snprintf(o, (size_t)cap, "%s", MODE_NAME[clampi(v, 0, RFM_MOVE_SMP_M_N - 1)]); break;
     case RFM_MOVE_SMP_LENGTH: {

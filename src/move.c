@@ -1267,6 +1267,8 @@ static void play_toggle(rfm_move_t *m)
 {
     if (m->seq.playing || m->seq.start_pending)
         rfmv_seq_stop(m);
+    else if (rfm_move_loop_count_in(m))                 /* (hf_sampler_2: a loop or a Bars take armed: the Count-in) */
+        rfmv_seq_count_in_bars(m, rfm_move_loop_count_in(m));
     else
         rfmv_seq_start(m);
 }

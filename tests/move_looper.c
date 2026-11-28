@@ -1370,6 +1370,39 @@ static void t_b2_steploop(void)
     M.seq.playing = 0;
 }
 
+/* hf_sampler_2: one Count-in for the looper and the sampler: its row on the sampler's Record tab (the looper's value),
+ * the sampler's Bars arm counts in on Play (in a note layout and with Back + Play in the FM-1 layout too) */
+static void t_b2_countin(void)
+{
+    rfm_move_smp_status_t st;
+    int i;
+    fresh_caps(LCAPS);
+    tap_track(0), rest();
+    button(MR_CC_BACK, 1), press(MR_CC_SAMPLE), button(MR_CC_BACK, 0), rest();
+    rfm_move_smp_offer(&M, 0, 0, 0x7, 0);
+    CHECK(M.smp.open);
+    for (i = 0; i < 12; i++)
+        jog(1);                                         /* (the last row: Count-in) */
+    CHECK(M.smp.row == RFM_MOVE_SMP_N);
+    screen();
+    dump("b2_smp_cin");
+    jog_click(), jog(2), jog_click();                   /* (edit: 2 Bars) */
+    CHECK(M.loop.cin == 2);
+    press(MR_CC_BACK), rest();
+    /* the sampler armed in Bars mode, stopped: Play counts in (Back + Play, the Move's Play in the FM-1 layout) */
+    memset(&st, 0, sizeof st);
+    st.state = RFM_MOVE_SMP_ST_ARMED;
+    rfm_move_smp_status(&M, &st);
+    M.s.smp[RFM_MOVE_SMP_MODE] = RFM_MOVE_SMP_M_BARS;
+    CHECK(rfm_move_loop_count_in(&M) == 2);
+    CHECK(M.s.mode == RFM_MOVE_MODE_FM1);
+    button(MR_CC_BACK, 1), press(MR_CC_PLAY), button(MR_CC_BACK, 0);
+    CHECK(M.seq.start_pending == 3 && M.seq.count_in == 2 * 384 + 1);
+    rfmv_seq_stop(&M), rest();
+    M.s.smp[RFM_MOVE_SMP_MODE] = RFM_MOVE_SMP_M_MANUAL;   /* (not Bars: no count-in) */
+    CHECK(rfm_move_loop_count_in(&M) == 0);
+}
+
 int main(void)
 {
     t_cap();
@@ -1389,5 +1422,6 @@ int main(void)
     t_b2_to_looper();
     t_b2_pads();
     t_b2_steploop();
+    t_b2_countin();
     return check_done("move_looper");
 }

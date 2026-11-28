@@ -1720,7 +1720,11 @@ int rfm_move_loop_peaks(rfm_move_t *m, int slot, uint32_t from, uint32_t count, 
 int rfm_move_loop_count_in(const rfm_move_t *m)
 {
     int s;
-    if (!rfmv_loop_cap(m) || !m->loop.cin || running(m))
+    if (!m->loop.cin || running(m))
+        return 0;
+    if (rfmv_smp_cap(m) && m->smp.st.state == RFM_MOVE_SMP_ST_ARMED && m->s.smp[RFM_MOVE_SMP_MODE] == RFM_MOVE_SMP_M_BARS)
+        return m->loop.cin;                             /* (hf_sampler_2: the sampler's Bars arm, the same Count-in) */
+    if (!rfmv_loop_cap(m))
         return 0;
     for (s = 0; s < NSLOT; s++)
         if (rec_state(m, s) == RFM_MOVE_LOOP_RS_ARMED)
