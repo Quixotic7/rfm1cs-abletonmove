@@ -373,6 +373,9 @@ static void track_menu(const rfm_move_t *m, mr_canvas_t *cv, int t)
             mr_gfx_clear(cv, 0);                        /* the key */
             keys_menu_v(cv, seq ? m->s.root : m->seq.root, seq ? m->s.scale : m->seq.scale,
                         lay >= RFM_MOVE_LAY_SCALE ? lay - RFM_MOVE_LAY_SCALE : -1, m->seq.tr[m->s.lock[t] % 16].ch);
+        } else if (rfm_move_inst_slot(m, t)) {          /* (2026-11-29, the approved mock-up 6) an instrument: its
+                                                         * layout big (the steps show its tracks) */
+            rfmv_inst_menu_screen(m, cv, t);
         } else                                          /* (0.11.0) at rest: the slot at a glance */
             rfmv_slot_screen(m, cv, t, 0);
     }
@@ -1259,6 +1262,10 @@ static void popups(const rfm_move_t *m, mr_canvas_t *cv)
             switch (m->pop) {
             case POP_LAYOUT:
                 slot_title(m, i % 3, nm, sizeof nm);
+                if (rfm_move_inst_slot(m, i % 3))       /* (2026-11-29: an instrument has the four note layouts) */
+                    rfmv_pop_screen(cv, nm, rfmv_lay_name(m, i % 3, rfmv_slot_lay(m, i % 3)),
+                                    RFM_MOVE_LAY_N - RFM_MOVE_LAY_SCALE, rfmv_slot_lay(m, i % 3) - RFM_MOVE_LAY_SCALE, NULL);
+                else
                 rfmv_pop_screen(cv, nm, rfmv_lay_name(m, i % 3, rfmv_slot_lay(m, i % 3)), RFM_MOVE_LAY_N,
                                 rfmv_slot_lay(m, i % 3), NULL);
                 break;

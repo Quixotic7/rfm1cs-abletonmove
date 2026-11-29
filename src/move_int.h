@@ -695,6 +695,7 @@ int rfmv_inst_touch(rfm_move_t *m, int k);
 int rfmv_inst_lock_id(const rfm_move_t *m, int k, int *id, char *name, int cap);
 int rfmv_inst_screen(const rfm_move_t *m, mr_canvas_t *cv);       /* the page at rest: 1 drawn */
 int rfmv_inst_pop_screen(const rfm_move_t *m, mr_canvas_t *cv);   /* POP_IPK: 1 drawn */
+void rfmv_inst_menu_screen(const rfm_move_t *m, mr_canvas_t *cv, int slot);   /* its held Track's */
 void rfmv_inst_pop_words(const rfm_move_t *m, char *o, int cap);
 void rfmv_inst_page_words(const rfm_move_t *m, char *o, int cap);
 void rfmv_inst_leds(const rfm_move_t *m, rfmv_rgb_t c[L_WHITE0]);

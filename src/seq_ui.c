@@ -472,6 +472,12 @@ static int kpage_list(const rfm_move_t *m, uint8_t o[KPG_MAX])
         o[n++] = (uint8_t)(3 + i);
     return n;
 }
+static int kpage_in(const rfm_move_t *m, int pg)        /* the page, or the one that stands in for it */
+{
+    if (!rfmv_inst_cap(m) || (pg < KPG_INST && pg != 1 && pg != 2) || kpage_ok(m, pg))
+        return pg;
+    return kpage_ok(m, KPG_INST) ? KPG_INST : pg != 1 && kpage_ok(m, 1) ? 1 : 0;
+}
 void rfmv_kpage_cells2(const rfm_move_t *m, int *n, int *cur)
 {
     uint8_t o[KPG_MAX];
@@ -485,8 +491,7 @@ void rfmv_kpage_cells2(const rfm_move_t *m, int *n, int *cur)
 static void kpage_set(rfm_move_t *m, int pg)
 {
     rfm_move_seq_t *q = Q(m);
-    if (rfmv_inst_cap(m) && (pg >= KPG_INST || pg == 1 || pg == 2) && !kpage_ok(m, pg))
-        pg = kpage_ok(m, KPG_INST) ? KPG_INST : pg != 1 && kpage_ok(m, 1) ? 1 : 0;
+    pg = kpage_in(m, pg);
     q->ipg = 0;
     if (pg >= KPG_INST) {
         if (!rfmv_inst_cap(m))
@@ -525,8 +530,11 @@ void rfmv_kpage_check(rfm_move_t *m)
         return;
     if ((q->ipg || q->fwp || q->eng) && !kpage_ok(m, pg))
         kpage_set(m, pg);
-    if (own >= KPG_INST && pg != own && kpage_ok(m, own))
-        kpage_set(m, own);
+    if ((own >= KPG_INST && kpage_ok(m, own)) ||        /* (FM-1 or ENGINE left, an instrument's pages just given) */
+        ((own == 1 || own == 2) && rfmv_inst_target(m, q->sel_track) >= 0)) {
+        if (rfmv_seq_kpage(m) != kpage_in(m, own))
+            kpage_set(m, own);
+    }
 }
 /* (0.14.0) the ENGINE page's list: open (a layer Back closes, the latest), or closed */
 void rfmv_seq_ep_list(rfm_move_t *m, int open)

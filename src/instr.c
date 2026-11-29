@@ -361,7 +361,7 @@ void rfmv_inst_knob(rfm_move_t *m, int k, int d)
         m->pop_ms = rfmv_now_ms(m);
     if (q->step_held) {                                 /* held steps: their locks (Delete held: gone) */
         const int own = clampi(x->val[slot][p], 0, pmax(par(m, slot, p)));
-        int step = -1;                                  /* (a list's ticks are the knob's: one count for all of them) */
+        const int8_t acc0 = x->acc[k];                  /* (a list's ticks are the knob's: one count for all of them) */
         for (s = 0; s < RFM_MOVE_NSTEPS; s++)
             if (q->step_held >> s & 1) {
                 const int abs = q->page * RFM_MOVE_SEQ_PAGE + s, old = rfmv_seq_lock_get(m, clip, abs, LOCK0 + p);
@@ -371,14 +371,8 @@ void rfmv_inst_knob(rfm_move_t *m, int k, int d)
                     continue;
                 }
                 v = old >= 0 ? clampi(old, 0, pmax(par(m, slot, p))) : own;
-                if (step < 0) {
-                    const int8_t a0 = x->acc[k];
-                    rfmv_seq_lock_set(m, clip, abs, LOCK0 + p, turned(m, par(m, slot, p), k, v, d));
-                    step = a0;
-                } else {
-                    x->acc[k] = (int8_t)step;
-                    rfmv_seq_lock_set(m, clip, abs, LOCK0 + p, turned(m, par(m, slot, p), k, v, d));
-                }
+                x->acc[k] = acc0;
+                rfmv_seq_lock_set(m, clip, abs, LOCK0 + p, turned(m, par(m, slot, p), k, v, d));
             }
         if (q->mods & SEQ_M_DELETE)
             q->mods_used |= SEQ_M_DELETE;
@@ -498,16 +492,9 @@ static void title(mr_canvas_t *cv, const char *l, const char *r)
     if (r[0])
         v2_T(cv, 127 - v2_tw(r, 1), 1, r, 1, 0);
 }
-/* dim: every second pixel of a 1x text (as an unlocked value's, v2.c) */
-static void text_at(mr_canvas_t *cv, int x, int y, const char *s, int dim)
-{
-    if (dim)
-        v2_valMode(V2_VAL_HOLLOW), v2_valT(cv, x, y, s, 1), v2_valMode(V2_VAL_PLAIN);
-    else
-        v2_T(cv, x, y, s, 1, 1);
-}
 /* the page at rest (the mock-up's 5): its name and "1/2", the eight knobs, the pages. A step held: that step's values,
- * a padlock before a locked one, the others dim (no locks on it: its name too) */
+ * a padlock before a locked one (a 1x value is never drawn hollow: it could not be read), a dotted line for a parameter
+ * that has no locks */
 int rfmv_inst_screen(const rfm_move_t *m, mr_canvas_t *cv)
 {
     const int pg = rfmv_inst_page(m);
@@ -535,17 +522,34 @@ int rfmv_inst_screen(const rfm_move_t *m, mr_canvas_t *cv)
         st = shown(m, slot, p, &val);
         rfmv_asc(pa->short_name ? pa->short_name : pa->name ? pa->name : "", lab, sizeof lab);
         lab[5] = 0;
-        text_at(cv, x0 + (32 - v2_tw(lab, 1)) / 2, y0, lab, st == 3);
+        v2_T(cv, x0 + 16 - v2_tw(lab, 1) / 2, y0, lab, 1, 1);
+        if (st == 3) {
+            v2_dotH(cv, x0 + 8, y0 + 14, 16);
+            continue;
+        }
         ptext(pa, val, v, sizeof v);
         v[st == 1 ? 4 : 5] = 0;
         w = v2_tw(v, 1) + (st == 1 ? V2_LOCK_W + 1 : 0);
         if (st == 1)
-            v2_padlock(cv, x0 + (32 - w) / 2, y0 + 9);
-        text_at(cv, x0 + (32 - w) / 2 + (st == 1 ? V2_LOCK_W + 1 : 0), y0 + 10, v, st >= 2);
+            v2_padlock(cv, x0 + 16 - w / 2, y0 + 9);
+        v2_T(cv, x0 + 16 - w / 2 + (st == 1 ? V2_LOCK_W + 1 : 0), y0 + 10, v, 1, 1);
     }
     for (k = 0; k < n && n > 1; k++)                    /* the pages (the mock-up's marks: the one shown thick) */
         v2_R(cv, k * (128 / n), k == pg ? 60 : 62, 128 / n - 2, k == pg ? 4 : 2, 1);
     return 1;
+}
+void rfmv_inst_menu_screen(const rfm_move_t *m, mr_canvas_t *cv, int slot)   /* (the mock-up's 6) */
+{
+    char t[16], nm[32];
+    mr_gfx_clear(cv, 0);
+    snprintf(t, sizeof t, "Track %d", slot + 1);
+    rfmv_fw_slot_name(m, slot, nm, sizeof nm);
+    cutw(nm, 76);
+    title(cv, t, nm);
+    v2_TC(cv, 64, 24, rfmv_lay_name(m, slot, rfmv_slot_lay(m, slot)), 3, 1);
+    v2_TC(cv, 64, 54, "Layout", 1, 1);
+    if (m->latch)
+        v2_ic(cv, V2I_LOCK, 115, 50, 1);
 }
 /* the size a parameter's values are shown at: the same for all of them (the longest decides), so it never changes as
  * the knob turns: 3x up to 7 characters, else 2x (two rows past 10) */
@@ -593,7 +597,7 @@ int rfmv_inst_pop_screen(const rfm_move_t *m, mr_canvas_t *cv)   /* POP_IPK: an 
     }
     v2_valMode(V2_VAL_PLAIN);
     if (st == 1) {                                      /* (the padlock in its corner, the title clear of it) */
-        v2_R(cv, V2_LOCK_X - 1, 0, V2_LOCK_W + 2, V2_LOCK_Y + V2_LOCK_H + 1, 0);
+        v2_R(cv, V2_LOCK_X - 2, 0, 128 - V2_LOCK_X + 2, V2_LOCK_Y + V2_LOCK_H + 1, 0);
         v2_padlock(cv, V2_LOCK_X, V2_LOCK_Y);
     }
     rfmv_asc(pa->name ? pa->name : "", t, sizeof t);
