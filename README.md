@@ -1618,7 +1618,7 @@ overdubs: the strip (rows 0-9) over any view, except on the Looper view's record
 
 **The Mixer, five tracks (2026-11-29):** knobs 1-5 and pad columns 1-5 are slots 1-3, the kit and the Loops strip
 (`MIX` slot `RFM_MOVE_LOOP_SLOT`, 4; level, pan, sends), each in its colour; Level / Pan (row 1) and Send 1-3 (row 2)
-are on columns 6-8. The screen has a live meter for each track (`rfm_move_set_meters`, -40..+6 dB, falling 30 dB a
+are on columns 6-8; the jog steps through them too. The screen has a live meter for each track (`rfm_move_set_meters`, -40..+6 dB, falling 30 dB a
 second), with a mark each side at its level, or its pan or send under it. A knob's popup is as before ("Loops Level":
 the slots and the kit as siblings). Without the looper: three or four strips, as before.
 

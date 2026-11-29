@@ -876,6 +876,32 @@ static void t_meters(void)
     dump("meters_send");
     leds(w);
     CHECK(lit(w[L_PAD0 + 4]) && !lit(w[L_PAD0 + 24 + 4]));
+    /* (2026-11-29, the owner's) the jog steps through the choices, as their pads, ending at each end; the name a second */
+    hit(29);
+    CHECK(M.fw.mix_par == RFM_MOVE_MIXP_LEVEL);
+    for (i = 1; i < 7; i++) {
+        static const uint8_t PADS[5] = { 29, 30, 21, 22, 23 };
+        const int want = i < RFM_MOVE_MIXP_N ? i : RFM_MOVE_MIXP_N - 1;
+        int k;
+        jog(1);
+        CHECK(M.fw.mix_par == want && rfm_move_mixer_shown(&M));
+        leds(w);
+        for (k = 0; k < 5; k++)                         /* (only its pad full) */
+            CHECK((w[L_PAD0 + PADS[k]][0] == 255) == (k == want));
+        if (i == 3) {
+            screen();
+            dump("mixer_jog");
+            CHECK(lit_n(0, 20, 128, 44) > 100 && lit_n(0, 61, 128, 62) > 10);
+            rest(), adv_ms(1200), rfm_move_set_meters(&M, Q);
+            screen();
+            CHECK(px(6, 20) && !lit_n(0, 61, 1, 62));   /* (the name gone: the meters again) */
+        }
+    }
+    clear(), knob(0, 5);                                /* (the knobs set what it picked) */
+    CHECK(last(RFM_MOVE_ACT_MIX) && last(RFM_MOVE_ACT_MIX)->slot == 0 && last(RFM_MOVE_ACT_MIX)->mix[4] == 5);
+    for (i = 0; i < 6; i++)
+        jog(-1);
+    CHECK(M.fw.mix_par == RFM_MOVE_MIXP_LEVEL);
     /* without the looper: the Mixer as it was (its pads, its screen still, no meters) */
     fresh_caps(RFM_MOVE_CAPS_ALL | RFM_MOVE_CAP_SAMPLER | RFM_MOVE_CAP_KIT);
     tap_track(3), rest();

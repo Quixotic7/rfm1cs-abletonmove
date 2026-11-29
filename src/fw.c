@@ -1972,6 +1972,14 @@ static void fx_input(rfm_move_t *m, const mr_event_t *ev)
     case MR_EV_JOG:
         if (!ev->value)
             return;
+        if (pg == PG_MIX) {                             /* (2026-11-29, the owner's: "turning the jogwheel should change
+                                                         * the top knob shortcuts, same as pressing the pad
+                                                         * shortcuts") Level, Pan, Send 1..3, ending there; its name a
+                                                         * second (three sends look alike) */
+            f->mix_par = (uint8_t)clampi(f->mix_par + (ev->value > 0 ? 1 : -1), 0, RFM_MOVE_MIXP_N - 1);
+            pop(m, FP_MIXP, f->mix_par, 0);
+            return;
+        }
         if (pages_shown(m)) {                           /* (0.5.0) the module's pages */
             const int n = npages(slot_module(m, kind, i)), cur = slot_page(m, kind, i),
                       nx = clampi(cur + (ev->value > 0 ? 1 : -1), 0, n - 1);
@@ -2879,6 +2887,16 @@ static void fx_screen(B *g, const rfm_move_t *m)
     const int slotpg = pg == PG_MIDI || pg == PG_AUDIO;
     char fn[48], t[48], v[32];
     int r, c;
+    if (pg == PG_MIX && pop_up(m, FP_MIXP)) {           /* (2026-11-29) "Send 2", the FX it goes to, its place */
+        const int p = f->mix_par;
+        const char *an = p >= RFM_MOVE_MIXP_SEND1 ? slot_mod_name(m, RFM_MOVE_FX_AUDIO, p - RFM_MOVE_MIXP_SEND1) : NULL;
+        mix_words(m, 0, p, t, sizeof t, v, sizeof v, 0);
+        ctext(g, an ? 12 : 20, t, 3);
+        if (an)
+            asc(an, fn, sizeof fn), cut(fn, 21), ctext(g, 44, fn, 1);
+        strip(g, RFM_MOVE_MIXP_N, p);
+        return;
+    }
     if (pop_up(m, FP_RPAGE)) {
         snprintf(t, sizeof t, "Track %d", pg + 1);
         ctext(g, 12, FXPAGE[pg], 2), ctext(g, 38, t, 1);
@@ -3852,6 +3870,11 @@ int rfmv_fw_say_pop(const rfm_move_t *m, char *o, int cap)
                     snprintf(o, (size_t)cap, "%s: %s", t, v);
                 }
             }
+            return 1;
+        }
+        if (pg == PG_MIX && pop_up(m, FP_MIXP)) {       /* (2026-11-29) "Level", "Send to Freeverb" */
+            mix_words(m, 0, f->mix_par, t, sizeof t, v, sizeof v, 1);
+            snprintf(o, (size_t)cap, "%s", t);
             return 1;
         }
         if (pop_up(m, FP_MROUTE)) {                     /* (0.6.6) "ChoralRoot to Oberwave, on", "Loop" */

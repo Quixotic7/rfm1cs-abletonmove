@@ -5,6 +5,9 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+- **The jog in the Mixer (2026-11-29, the owner's: "turning the jogwheel should change the top knob shortcuts, same as
+  pressing the pad shortcuts").** It steps through Level, Pan and Send 1-3, stopping at each end; the pads follow, and
+  its name (a send's FX under it) shows for a second.
 - **The kit and Out in Routing (2026-11-29, the owner's: "the screen does not show the Kit, I think the kit should be
   positioned on Column 3 below the firmwares ... put out routing pad to the lower right").** The kit's pad is column
   3's bottom one (was column 4, top), the MIDI routes' Out the bottom right one (was under the firmwares). With the
