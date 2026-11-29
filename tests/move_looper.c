@@ -796,6 +796,157 @@ static void t_project(void)
     dump("mixer");
 }
 
+/* ---- 8b. (2026-11-29, the owner's: the Mixer's meters, AbletonMove/mixer-design-r1 A) */
+static int bar_h(int i)                                 /* meter i's filled rows, up from its bottom */
+{
+    const int x = 13 + i * 25 + i / 2;
+    int n = 0;
+    while (n < 38 && px(x, 39 - n))
+        n++;
+    return n;
+}
+static int mark_y(int i)                                /* the middle of its level's mark (its left one), -1 none */
+{
+    const int x = 13 + i * 25 + i / 2 - 10;
+    int y;
+    for (y = 1; y < 42; y++)
+        if (px(x, y))
+            return y + 1;
+    return -1;
+}
+static void t_meters(void)
+{
+    static const int16_t Q[5] = { -400, -400, -400, -400, -400 }, A1[5] = { -90, -170, -400, -50, -120 };
+    uint8_t w[RFM_MOVE_NLEDS][3];
+    int i, h0, y0;
+    fresh_caps(LCAPS);
+    CHECK(!rfm_move_mixer_shown(&M) && !rfm_move_set_meters(&M, A1));   /* (elsewhere: nothing to draw) */
+    adv_ms(1000);
+    hold_track(3), hit(24), track(3, 0), rest();
+    CHECK(rfm_move_mixer_shown(&M));
+    CHECK(rfm_move_set_meters(&M, Q));                  /* (old values from before: gone at the first call) */
+    screen();
+    for (i = 0; i < 5; i++)
+        CHECK(!bar_h(i));
+    adv_ms(40);
+    CHECK(!rfm_move_set_meters(&M, Q));                 /* (silent and still: no redraw) */
+    adv_ms(40);
+    CHECK(rfm_move_set_meters(&M, A1));                 /* (a rise at once, each track its own) */
+    screen();
+    dump("meters");
+    CHECK(bar_h(3) > bar_h(0) && bar_h(0) > bar_h(4) && bar_h(4) > bar_h(1) && bar_h(1) > 0 && !bar_h(2));
+    h0 = bar_h(0);
+    adv_ms(400);
+    CHECK(rfm_move_set_meters(&M, Q));                  /* (a fall: 12 dB in 400 ms) */
+    screen();
+    CHECK(bar_h(0) < h0 && bar_h(0) >= h0 - 11 && bar_h(0) <= h0 - 8);
+    for (i = 0; i < 40; i++)
+        adv_ms(40), rfm_move_set_meters(&M, Q);
+    screen();
+    CHECK(!bar_h(0) && !bar_h(3));
+    /* the level's marks follow the knob, the meter does not; every track its pad column, in dB */
+    y0 = mark_y(4);
+    CHECK(y0 > 0 && mark_y(0) == mark_y(1));            /* (all at 0 dB) */
+    leds(w);
+    for (i = 0; i < 5; i++) {
+        const int on = i != 2;                          /* (slot 3 empty: dark, its knob lit) */
+        CHECK(lit(w[L_PAD0 + i]) == on && lit(w[L_PAD0 + 24 + i]) == on && lit(w[L_RING0 + i]));
+    }
+    CHECK(is_rgb(w[L_PAD0 + 4], 0, 210, 190) && is_rgb(w[L_RING0 + 4], 0, 210, 190) && !lit(w[L_RING0 + 5]));
+    CHECK(is_rgb(w[L_PAD0 + 29], 255, 255, 255) && lit(w[L_PAD0 + 30]) && !lit(w[L_PAD0 + 31]));   /* (Level, Pan) */
+    CHECK(lit(w[L_PAD0 + 21]) && lit(w[L_PAD0 + 22]) && lit(w[L_PAD0 + 23]));   /* (Send 1..3) */
+    knob(4, -24), rest();
+    screen();
+    CHECK(M.loop.mix[0] < 100 && mark_y(4) > y0 && !bar_h(4));
+    hit(28), clear();                                   /* (the Loops column's top pad: no choice any more) */
+    CHECK(M.fw.mix_par == RFM_MOVE_MIXP_LEVEL);
+    hit(30);
+    CHECK(M.fw.mix_par == RFM_MOVE_MIXP_PAN);
+    knob(1, 30), rest();
+    adv_ms(40), rfm_move_set_meters(&M, A1);
+    screen();
+    dump("meters_pan");
+    CHECK(bar_h(0) && mark_y(0) < 0 && lit_n(0, 44, 128, 49) > 60);
+    hit(23);
+    CHECK(M.fw.mix_par == RFM_MOVE_MIXP_SEND3);
+    knob(4, 40), rest();
+    CHECK(M.loop.mix[4] == 40);
+    adv_ms(40), rfm_move_set_meters(&M, A1);
+    screen();
+    dump("meters_send");
+    leds(w);
+    CHECK(lit(w[L_PAD0 + 4]) && !lit(w[L_PAD0 + 24 + 4]));
+    /* without the looper: the Mixer as it was (its pads, its screen still, no meters) */
+    fresh_caps(RFM_MOVE_CAPS_ALL | RFM_MOVE_CAP_SAMPLER | RFM_MOVE_CAP_KIT);
+    tap_track(3), rest();
+    CHECK(M.seq.projects && M.fw.fx && !rfm_move_mixer_shown(&M) && !rfm_move_set_meters(&M, A1));
+    hit(29);
+    CHECK(M.fw.mix_par == RFM_MOVE_MIXP_PAN);
+}
+
+/* ---- 8c. (2026-11-29, the owner's: "I don't like how on many of the looper parameters the value of the parameter
+ * changes font size as you change the value") every value of every knob: its first word at 3x, whole on the screen */
+static int one_size(int page, int k)
+{
+    int y;
+    M.loop.page = (uint8_t)page, M.loop.kpop = (int8_t)k, M.loop.kdown = (uint8_t)(1 << k);
+    screen();
+    if (lit_n(0, 19, 128, 24) || !lit_n(0, 24, 128, 27))   /* (3x starts at 24; 4x at 21, 2x at 27) */
+        return 0;
+    for (y = 24; y < 48; y++)
+        if (px(0, y) || px(127, y))
+            return 0;
+    return 1;
+}
+static void t_valsize(void)
+{
+    static const uint8_t PK[][2] = { { 1, 2 }, { 2, 0 }, { 2, 1 }, { 2, 2 }, { 3, 0 }, { 3, 1 }, { 3, 2 }, { 3, 3 }, { 3, 4 },
+                                     { 3, 5 }, { 4, 1 }, { 4, 2 }, { 4, 3 }, { 4, 4 }, { 4, 5 }, { 5, 5 }, { 5, 6 } };
+    int bad = 0, n = 0, i, v;
+    fresh_caps(LCAPS);
+    hold_track(3), hit(27), track(3, 0), rest();
+    M.loop.slot[0] = (rfm_move_loop_slot_t){ 0 };
+    snprintf(M.loop.slot[0].path, sizeof M.loop.slot[0].path, "a.wav");
+    CHECK(rfm_move_loop_shown(&M));
+    for (i = 0; i < (int)(sizeof PK / sizeof PK[0]); i++) {
+        const int pg = PK[i][0], k = PK[i][1], id = pg * 10 + k;
+        const int lo = id == 22 ? -2400 : id == 33 ? -24 : id == 21 ? 1 : 0;
+        const int hi = id == 12 || id == 35 || id == 45 ? 1 : id == 20 ? RFM_MOVE_LOOP_W_N - 1
+                     : id == 21 ? RFM_MOVE_LOOP_MAX_STEPS : id == 22 ? 2400 : id == 30 ? RFM_MOVE_LOOP_SRC_N - 1
+                     : id == 31 ? RFM_MOVE_LOOP_LENGTHS - 1 : id == 32 || id == 34 ? 2 : id == 33 ? 24 : 127;
+        for (v = lo; v <= hi; v++) {
+            int32_t *s = M.loop.slot[0].v;
+            uint8_t *ln = M.loop.lane[0];
+            M.loop.cur = 0;
+            s[RFM_MOVE_LOOP_P_WARP] = RFM_MOVE_LOOP_W_BEATS;   /* (Pitch's knob has its job) */
+            switch (id) {
+            case 12: s[RFM_MOVE_LOOP_P_REVERSE] = (int16_t)v; break;
+            case 20: s[RFM_MOVE_LOOP_P_WARP] = (int16_t)v; break;
+            case 21: s[RFM_MOVE_LOOP_P_LENGTH] = (int16_t)v; break;
+            case 22: s[RFM_MOVE_LOOP_P_PITCH] = (int16_t)v; break;
+            case 30: ln[RFM_MOVE_LOOP_L_SOURCE] = (uint8_t)v; break;
+            case 31: ln[RFM_MOVE_LOOP_L_LENGTH] = (uint8_t)v; break;
+            case 32: M.loop.cin = (uint8_t)v; break;
+            case 33: M.s.smp[RFM_MOVE_SMP_INPUT] = (int8_t)v; break;
+            case 34: M.s.smp[RFM_MOVE_SMP_MONITOR] = (int8_t)v; break;
+            case 35: M.loop.to_on = (uint8_t)v; break;
+            case 41: s[RFM_MOVE_LOOP_P_PAN] = (int16_t)v; break;
+            case 42: case 43: case 44: s[RFM_MOVE_LOOP_P_SEND1 + k - 2] = (int16_t)v; break;
+            case 45: s[RFM_MOVE_LOOP_P_MUTE] = (int16_t)v; break;
+            case 55: case 56: M.loop.mix[k - 4] = (uint8_t)v; break;
+            default: break;
+            }
+            n++;
+            if (!one_size(pg, k)) {
+                if (!bad++)
+                    printf("value size: page %d knob %d value %d\n", pg, k + 1, v);
+            }
+        }
+    }
+    CHECK(n > 5000);
+    CHECK(!bad);
+}
+
 /* ---- 9. (round 2) items 1..4, 6: the browser (Files for a slot), the page decides a tap, Count-in, the input */
 static void t_round2(void)
 {
@@ -1684,6 +1835,8 @@ int main(void)
     t_edit();
     t_tab();
     t_project();
+    t_meters();
+    t_valsize();
     t_round2();
     t_steploop();
     t_b2_colours();

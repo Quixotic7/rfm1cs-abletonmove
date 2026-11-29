@@ -1723,6 +1723,9 @@ static int touching(const rfm_move_t *m, int k) { return m->fw.pop == FP_PARAM &
 static const int8_t MIXPAD[4][4] = { { RFM_MOVE_MIXP_LEVEL, RFM_MOVE_MIXP_PAN, -1, -1 },
                                      { RFM_MOVE_MIXP_SEND1, RFM_MOVE_MIXP_SEND2, RFM_MOVE_MIXP_SEND3, -1 },
                                      { -1, -1, -1, -1 }, { -1, -1, -1, -1 } };
+/* (2026-11-29, the owner's pick, AbletonMove/mixer-design-r1 A) with the looper: pad columns 1..5 the five tracks',
+ * each under its knob, so what the knobs set is on columns 6..8 */
+static int mix_col(const rfm_move_t *m) { return rfmv_loop_cap(m) ? 5 : 4; }
 static int col_page(int col) { return col == 0 ? PG_MIDI : col == 2 ? PG_ROUTE : col == 4 ? PG_AUDIO : -1; }
 static int page_col(int pg) { return pg == PG_MIDI ? 0 : pg == PG_ROUTE ? 2 : 4; }
 static int slot_pad(int pg, int row) { return (3 - row) * 8 + page_col(pg); }   /* (the pad index) */
@@ -1752,6 +1755,73 @@ static int mix_get(const rfm_move_t *m, int slot, int par)
     if (slot == RFM_MOVE_LOOP_SLOT)                     /* (looper stage 1) the Loops strip */
         return rfm_move_loop_mix(m, par);
     return par == RFM_MOVE_MIXP_LEVEL ? m->fw.level[slot] : mix_val((rfm_move_t *)m, slot, par)[0];
+}
+static int rnd(double x) { return (int)(x + 0.5); }     /* (Math.round, x >= 0) */
+/* ---- (2026-11-29) the five-track Mixer (the looper's hosts) */
+static int strip_on(const rfm_move_t *m, int i)         /* (a track there is something on) */
+{
+    return i == RFM_MOVE_LOOP_SLOT ? rfmv_loop_cap(m) : i == RFM_MOVE_KIT_SLOT ? rfmv_kit_cap(m) : slot_loaded(m, i);
+}
+static rgb_t strip_rgb(int i)
+{
+    static const rgb_t L = { 0, 210, 190 };             /* (the looper's teal) */
+    return i == RFM_MOVE_LOOP_SLOT ? L : i == RFM_MOVE_KIT_SLOT ? KITRGB : RFMV_SLOT_RGB[i];
+}
+#define MT_H 37                                         /* a meter's inside, px: -40 .. +6 dB, as every level bar */
+static int mt_px(int db10) { return rnd(rfmv_db_frac(db10) * MT_H); }
+int rfm_move_mixer_shown(const rfm_move_t *m)
+{
+    return rfmv_loop_cap(m) && m->seq.projects && m->fw.fx && fx_page(m) == PG_MIX;
+}
+int rfm_move_set_meters(rfm_move_t *m, const int16_t db10[RFM_MOVE_METERS])
+{
+    rfm_move_fw_state_t *f = &m->fw;
+    const uint32_t t = rfmv_now_ms(m), dt = t - f->mt_ms;
+    const int shown = rfm_move_mixer_shown(m), fresh = !f->mt_ms || dt > 500u;
+    int i, ch = 0;
+    for (i = 0; i < RFM_MOVE_METERS; i++) {
+        const int was = fresh ? -400 : f->mt[i], fall = was - (fresh ? 0 : (int)(dt * 3u / 10u));
+        const int in = clampi(db10[i], -400, 60), v = in > fall ? in : fall < -400 ? -400 : fall;
+        ch |= mt_px(v) != mt_px(f->mt[i]);
+        f->mt[i] = (int16_t)v;
+    }
+    f->mt_ms = t ? t : 1;
+    return shown && ch;
+}
+/* a meter a track, what it sounds like now; Level: a mark each side at the level set; Pan, a send: under it, as Pad
+ * Mix; a track with nothing on it: dotted. No words: a knob's touch or turn says its value, as before */
+static void mix5_screen(B *g, const rfm_move_t *m)
+{
+    static const char *const LAB[RFM_MOVE_METERS] = { "1", "2", "3", "K", "L" };
+    const rfm_move_fw_state_t *f = &m->fw;
+    int i, k;
+    for (i = 0; i < RFM_MOVE_METERS; i++) {
+        const int cx = 13 + i * 25 + i / 2, x = cx - 7, on = strip_on(m, i);
+        const int lv = on && f->mt_ms ? mt_px(f->mt[i]) : 0;
+        if (on)
+            rect(g, x, 1, 15, 41);
+        else
+            for (k = 0; k < 41; k += 2) {
+                px(g, x, 1 + k, 1), px(g, x + 14, 1 + k, 1);
+                if (k < 15)
+                    px(g, x + k, 1, 1), px(g, x + k, 41, 1);
+            }
+        fill(g, x + 2, 40 - lv, 11, lv, 1);
+        if (i != RFM_MOVE_KIT_SLOT || on) {             /* (an empty slot's values are kept and set too) */
+            const int v = mix_get(m, i, f->mix_par);
+            if (f->mix_par == RFM_MOVE_MIXP_LEVEL) {
+                const int y = 39 - rnd(rfmv_db_frac(rfmv_lvl_db10(v)) * (MT_H - 1));
+                fill(g, x - 4, y - 1, 4, 3, 1), fill(g, x + 15, y - 1, 4, 3, 1);
+            } else if (f->mix_par == RFM_MOVE_MIXP_PAN) {
+                fill(g, cx - 9, 46, 19, 1, 1);
+                fill(g, cx - 9 + rnd(v * 16 / 127.0), 44, 3, 5, 1);
+            } else {
+                rect(g, cx - 10, 44, 21, 5);
+                fill(g, cx - 9, 45, v ? 1 + v * 18 / 127 : 0, 3, 1);
+            }
+        }
+        ctext_in(g, 50, LAB[i], 2, cx - 5, 10);
+    }
 }
 static void mix_turn(rfm_move_t *m, int slot, int par, int d)
 {
@@ -1825,8 +1895,9 @@ static void fx_input(rfm_move_t *m, const mr_event_t *ev)
                 return;
         }
         if (pg == PG_MIX) {                             /* the Mixer: the right 4 x 4 picks what knobs 1..3 set */
-            if (col >= 4 && MIXPAD[row][col - 4] >= 0)
-                f->mix_par = (uint8_t)MIXPAD[row][col - 4], pop_clear(m);
+            const int c0 = mix_col(m);
+            if (col >= c0 && MIXPAD[row][col - c0] >= 0)
+                f->mix_par = (uint8_t)MIXPAD[row][col - c0], pop_clear(m);
             return;
         }
         if (col == KIT_COL && row == 0 && rfmv_kit_cap(m) && fx_page_ok(m, PG_ROUTE)) {   /* (stage 3b) the kit: its
@@ -2292,7 +2363,22 @@ static void fx_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t w[13])
     int i, r;
     if (pg == PG_MIX) {                                 /* (0.5.0) columns 1..3 the slots' meters (bottom up); the
                                                          * right 4 x 4 the choice */
-        for (i = 0; i < 3; i++) {
+        const int c0 = mix_col(m);
+        if (rfmv_loop_cap(m)) {                         /* (2026-11-29) the five tracks, levels in dB as the screen's */
+            for (i = 0; i < RFM_MOVE_METERS; i++) {
+                const int val = mix_get(m, i, f->mix_par);
+                const int v = f->mix_par == RFM_MOVE_MIXP_LEVEL ? rnd(rfmv_db_frac(rfmv_lvl_db10(val)) * 508) : val * 4;
+                const rgb_t col = strip_rgb(i);
+                if (i != RFM_MOVE_KIT_SLOT || rfmv_kit_cap(m))
+                    c[L_RING0 + i] = col;
+                for (r = 0; r < 4 && strip_on(m, i); r++) {
+                    const int part = v - r * 127;
+                    c[L_PAD0 + pad_of((3 - r) * 8 + i)] =
+                        part >= 127 ? col : part > 0 ? lit(col, A(0.12) + part * (256 - A(0.12)) / 127 / 2) : OFF;
+                }
+            }
+        }
+        for (i = 0; i < 3 && !rfmv_loop_cap(m); i++) {
             const int v = mix_get(m, i, f->mix_par) * 4;   /* (0..508: a pad 127) */
             if (!slot_loaded(m, i))
                 continue;
@@ -2302,7 +2388,7 @@ static void fx_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t w[13])
                     part >= 127 ? RFMV_SLOT_RGB[i] : part > 0 ? lit(RFMV_SLOT_RGB[i], A(0.12) + part * (256 - A(0.12)) / 127 / 2) : OFF;
             }
         }
-        if (rfmv_kit_cap(m)) {                          /* (stage 3b) column 4 the kit's */
+        if (rfmv_kit_cap(m) && !rfmv_loop_cap(m)) {     /* (stage 3b) column 4 the kit's */
             const int v = mix_get(m, RFM_MOVE_KIT_SLOT, f->mix_par) * 4;
             for (r = 0; r < 4; r++) {
                 const int part = v - r * 127;
@@ -2313,10 +2399,9 @@ static void fx_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t w[13])
         for (r = 0; r < 4; r++)
             for (i = 0; i < 4; i++)
                 if (MIXPAD[r][i] >= 0)
-                    c[L_PAD0 + pad_of(r * 8 + 4 + i)] = lit(MIXCOL[MIXPAD[r][i]], f->mix_par == MIXPAD[r][i] ? 256 : A(0.25));
-        for (i = 0; i < RFM_MOVE_NKNOBS; i++)
-            c[L_RING0 + i] = i < nslots(m) || (i == RFM_MOVE_KIT_SLOT && rfmv_kit_cap(m)) ||
-                             (i == RFM_MOVE_LOOP_SLOT && rfmv_loop_cap(m)) ? MIXCOL[f->mix_par] : OFF;   /* (0.6.13: every knob with a job, an
+                    c[L_PAD0 + pad_of(r * 8 + c0 + i)] = lit(MIXCOL[MIXPAD[r][i]], f->mix_par == MIXPAD[r][i] ? 256 : A(0.25));
+        for (i = 0; i < RFM_MOVE_NKNOBS && !rfmv_loop_cap(m); i++)
+            c[L_RING0 + i] = i < nslots(m) || (i == RFM_MOVE_KIT_SLOT && rfmv_kit_cap(m)) ? MIXCOL[f->mix_par] : OFF;   /* (0.6.13: every knob with a job, an
                                                          * empty slot's level too) */
         w[W_MENU] = 127, w[W_BACK] = wl(A(0.35));
         return;
@@ -2452,7 +2537,6 @@ void rfmv_fw_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t w[13])
 }
 
 /* ================================================================ the screens (the mockup's render()) === */
-static int rnd(double x) { return (int)(x + 0.5); }     /* (Math.round, x >= 0) */
 static void header(B *g, const char *l, const char *r)
 {
     char t[40];
@@ -2943,22 +3027,22 @@ static void fx_screen(B *g, const rfm_move_t *m)
         strip(g, np, cur);                              /* (the pages, the current one thick) */
         return;
     }
+    if (pg == PG_MIX && rfmv_loop_cap(m)) {
+        mix5_screen(g, m);
+        return;
+    }
     if (pg == PG_MIX) {                                 /* (0.5.0) the Mixer: what knobs 1..3 set, each slot's */
         mix_words(m, 0, f->mix_par, t, sizeof t, v, sizeof v, 1);
         header(g, "Mixer", t);
-        const int ns = rfmv_loop_cap(m) ? 5 : rfmv_kit_cap(m) ? 4 : 3;   /* (looper stage 1: the Loops a fifth) */
+        const int ns = rfmv_kit_cap(m) ? 4 : 3;         /* (with the looper: mix5_screen) */
         for (r = 0; r < ns; r++) {                      /* (stage 3b: the kit a fourth strip, narrower) */
-            const int SW = ns == 5 ? 25 : ns == 4 ? 32 : 43;
+            const int SW = ns == 4 ? 32 : 43;
             const int x0 = r * SW, val = mix_get(m, r, f->mix_par);
             const int wfill = rnd((SW - 6) * (f->mix_par == RFM_MOVE_MIXP_LEVEL ? rfmv_db_frac(rfmv_lvl_db10(val))
                                                                                : (double)val / 127));
             char ab[3], nm[12];
-            if (r == RFM_MOVE_KIT_SLOT && !rfmv_kit_cap(m))
-                snprintf(nm, sizeof nm, "-");
-            else if (r == RFM_MOVE_KIT_SLOT)
+            if (r == RFM_MOVE_KIT_SLOT)
                 snprintf(nm, sizeof nm, "Kit");
-            else if (r == RFM_MOVE_LOOP_SLOT)
-                snprintf(nm, sizeof nm, "Loop");
             else if (slot_loaded(m, r)) {
                 char sn[32];
                 slot_name(m, r, sn, sizeof sn);

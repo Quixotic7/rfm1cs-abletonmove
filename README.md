@@ -1612,9 +1612,11 @@ tabs), its click the slot's tap (record, end, play, stop: at the bar, no double 
 slot or ends the recording, knobs 1..4 the lanes' levels (5..8 dark, dead; the kit's and the looper's views under it
 yield the knobs: `rfmv_smp_loops_tab`). The pads stay the layer's under the app.
 
-**The Mixer's fifth strip:** knob 5 the Loops strip (`MIX` slot `RFM_MOVE_LOOP_SLOT`, 4; level, pan, sends); the
-screen's fifth strip "Loop"; its level popup "Loops Level" (the slots and the kit as siblings). Pad column 5 stays the
-Mixer's choice pads.
+**The Mixer, five tracks (2026-11-29):** knobs 1-5 and pad columns 1-5 are slots 1-3, the kit and the Loops strip
+(`MIX` slot `RFM_MOVE_LOOP_SLOT`, 4; level, pan, sends), each in its colour; Level / Pan (row 1) and Send 1-3 (row 2)
+are on columns 6-8. The screen has a live meter for each track (`rfm_move_set_meters`, -40..+6 dB, falling 30 dB a
+second), with a mark each side at its level, or its pan or send under it. A knob's popup is as before ("Loops Level":
+the slots and the kit as siblings). Without the looper: three or four strips, as before.
 
 **The host's part.** The capability: every slot's `LOOP_LOAD` and `LOOP_SET`s, the lanes' and the strip (also
 `rfm_move_loop_sync`). `rfm_move_loop_status(m, &st)` about 30 a second (each lane's `play`, `next` (a scene,

@@ -688,6 +688,7 @@ enum { RFM_MOVE_FX_MIDI = 0, RFM_MOVE_FX_AUDIO = 1 };
 enum { RFM_MOVE_FX_PAGE_MIDI = 0, RFM_MOVE_FX_PAGE_ROUTE = 1, RFM_MOVE_FX_PAGE_AUDIO = 2, RFM_MOVE_FX_PAGE_MIX = 3 };   /* (0.4.1)
                                                          * settings.fx_page: Track 1..4 in FX setup */
 #define RFM_MOVE_FX_SLOTS 3
+#define RFM_MOVE_METERS 5                               /* (2026-11-29) the Mixer's: 3 slots, the kit, the loops */
 #define RFM_MOVE_FX_PARAMS 128                          /* (0.5.0; was 8) a module's parameters the core keeps: the
                                                          * first 128 of its list (FX_PARAM's param 0..127) */
 #define RFM_MOVE_FX_PARAMS_V5 8                         /* (version 5 projects kept 8 values a slot) */
@@ -817,6 +818,9 @@ typedef struct {
     uint8_t fx_pg[2][RFM_MOVE_FX_SLOTS];                /* each slot's page (its knobs' page) */
     uint8_t mix_par;                                    /* the Mixer's knobs 1..3: RFM_MOVE_MIXP_* */
     uint8_t rt_kit;                                     /* (stage 3b) Routing: the kit's pad chosen (not a slot) */
+    int16_t mt[RFM_MOVE_METERS];                        /* (2026-11-29) the Mixer's meters now, dB x 10 (fallen since
+                                                         * the last call; -400 silent) */
+    uint32_t mt_ms;                                     /* .. the last rfm_move_set_meters */
     uint8_t fx_del;                                     /* Delete held in FX setup (Delete + pad empties a slot) */
     /* (0.5.10) */
     uint8_t caps;                                       /* the host's RFM_MOVE_CAP_* (rfm_move_fw_caps) */
@@ -2709,6 +2713,12 @@ void rfm_move_kit_set_trim(rfm_move_t *m, int on);
  * stages fe_st, amp_st (0 attack, 1 decay, 2 sustain, 3 release). Returns 1 when the screen shows it (redraw) */
 int rfm_move_kit_live(rfm_move_t *m, int pad, int on, int cut, int fe, int fe_st, int amp, int amp_st);
 int rfm_move_kit_bus(const rfm_move_t *m, int which);
+/* (2026-11-29) the Mixer's live meters, with RFM_MOVE_CAP_LOOPER: each track's peak since the last call in dB x 10
+ * (0 full scale, -400 or less silent), after its level, before the volume knob: slots 1..3, the kit, the loops
+ * (RFM_MOVE_KIT_SLOT, RFM_MOVE_LOOP_SLOT). Called about 25 times a second while rfm_move_mixer_shown; a rise shows at
+ * once, a fall at 30 dB a second. Returns 1 when the screen shows a change (redraw) */
+int rfm_move_mixer_shown(const rfm_move_t *m);
+int rfm_move_set_meters(rfm_move_t *m, const int16_t db10[RFM_MOVE_METERS]);
 void rfm_move_kit_set_bus(rfm_move_t *m, int cutoff, int reso);
 /* (stage 3c, the page's Kit tab) a pad played (vel 1..127) or let go (0), as a pad press (its KIT_NOTE, its glow);
  * chosen (the Kit view's chosen pad; its track selected while the view shows); a setting set (RFM_MOVE_KIT_P_*, as

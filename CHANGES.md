@@ -5,6 +5,18 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+### The Mixer's meters, and looper values in one size (2026-11-29, the owner's)
+
+- "The Mixer page no longer shows nice mix meters for each track": a fifth strip had squeezed the strips to 25 px and
+  Loops had no pad column. With `RFM_MOVE_CAP_LOOPER` the Mixer is the owner's pick (AbletonMove/mixer-design-r1, A):
+  a tall live meter for each track (1, 2, 3, K, L; dotted: nothing there), with a mark each side at its level; with Pan
+  or a Send chosen, that value is under it. Pad columns 1-5 are the tracks, each under its knob in its colour (levels
+  in dB, as on the screen); Level / Pan / Send 1-3 move to columns 6-8. Hosts without the looper keep the old Mixer.
+- Hosts: `rfm_move_set_meters` (five peaks, dB x 10), about 25 times a second while `rfm_move_mixer_shown`.
+- "The value of the parameter changes font size as you change the value": looper popups show the number at 3x and its
+  unit at 2x, as the level popup; Steps shows only the number when it isn't whole bars. Tested in move_looper
+  (t_meters; t_valsize draws every value).
+
 ### The loop keys: the Looper view too, as a Boss RC-505 (2026-11-29, the owner's)
 
 - "In the looper layout it should also use the same loop step keys setup. The buttons should also work like a Boss

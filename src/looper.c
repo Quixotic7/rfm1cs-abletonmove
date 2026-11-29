@@ -2428,7 +2428,7 @@ static void mk_screen(const rfm_move_t *m, mr_canvas_t *cv, int j, const char *n
     int c, y;
     char top[40];
     snprintf(top, sizeof top, "%s %s", name, val);
-    v2_TC(cv, 64, 0, top, v2_tw(top, 2) <= 128 ? 2 : 1, 1);
+    v2_TC(cv, 64, 0, top, 1, 1);                        /* (one size, whatever the time) */
     mk_win(m, j, &lo, &span);
     s0 = mk_frame(d, d->v[RFM_MOVE_LOOP_P_MSTART]), e0 = mk_frame(d, d->v[RFM_MOVE_LOOP_P_MEND]);
     for (c = 0; c < 64; c++) {
@@ -2455,6 +2455,21 @@ static void mk_screen(const rfm_move_t *m, mr_canvas_t *cv, int j, const char *n
     v2_R(cv, 64, 20, 1, 44, 1);
     v2_R(cv, 61, 20, 7, 1, 1), v2_R(cv, 62, 21, 5, 1, 1), v2_R(cv, 63, 22, 3, 1, 1);
 }
+/* (2026-11-29, the owner's: "I don't like how ... the value of the parameter changes font size as you change the value")
+ * every value as the level popup's: its first word (the number) at 3x, what follows (the unit) at 2x on its baseline,
+ * never sized to fit (move_looper t_valsize: each value of each knob fits) */
+static void val_pop(mr_canvas_t *cv, const char *name, const char *val)
+{
+    char a[24];
+    const char *u = strchr(val, ' ');
+    int w, x;
+    snprintf(a, sizeof a, "%.*s", u ? (int)(u - val) : (int)strlen(val), val);
+    v2_TC(cv, 64, 3, name, 2, 1);
+    w = v2_tw(a, 3) + (u ? 6 + v2_tw(u + 1, 2) : 0);
+    x = v2_T(cv, 64 - w / 2, 24, a, 3, 1);
+    if (u)
+        v2_T(cv, x + 3, 31, u + 1, 2, 1);
+}
 static void popup(const rfm_move_t *m, mr_canvas_t *cv, int j)
 {
     const rfm_move_loop_slot_t *d = CSL(m, m->loop.cur);
@@ -2471,7 +2486,9 @@ static void popup(const rfm_move_t *m, mr_canvas_t *cv, int j)
         mk_screen(m, cv, j, name, val);
         return;
     }
-    v2_titleBox(cv, name, val, 64, 128);
+    if (j == RFM_MOVE_LOOP_P_LENGTH && v % RFM_MOVE_LOOP_STEPS)   /* (its title says Steps; whole bars: "2 Bars") */
+        snprintf(val, sizeof val, "%d", v);
+    val_pop(cv, name, val);
     switch (j) {
     case RFM_MOVE_LOOP_P_PITCH: v2_vbar(cv, v / 2400.0, 1, 8, 112, 55); break;
     case RFM_MOVE_LOOP_P_LENGTH: {                      /* (board E; round 2: Steps) the bars it fills, a part bar
