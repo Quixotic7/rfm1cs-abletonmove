@@ -421,9 +421,9 @@ static void test_leds_screen_input(void)
     /* a pad: FM-1 key 0 with its velocity; the screen redrawn at once (33 ms since the last) */
     clear();
     t += 100;
-    input(s, t, 0x90, MR_NOTE_PAD0 + 16, 100);
+    input(s, t, 0x90, MR_NOTE_PAD0, 100);
     i = find_act(RFM_MOVE_ACT_KEY, 0, 1);
-    CHECKF(i >= 0 && g_acts[i].vel == 100 && s->st.inputs == 1, "pad-2-1: key 0 down, velocity 100");
+    CHECKF(i >= 0 && g_acts[i].vel == 100 && s->st.inputs == 1, "pad-4-1: key 0 down, velocity 100");
     /* within 33 ms: the next change waits for the tick */
     clear();
     for (i = 0; i < 240 * 240; i++)
@@ -438,7 +438,7 @@ static void test_leds_screen_input(void)
     clear();
     rfm1cs_session_frame(s, t + 100, lcd);
     CHECK(count(MR_H_DISPLAY) == 0 && s->st.screens >= 2);
-    input(s, t + 200, 0x80, MR_NOTE_PAD0 + 16, 0);
+    input(s, t + 200, 0x80, MR_NOTE_PAD0, 0);
     CHECK(find_act(RFM_MOVE_ACT_KEY, 0, 0) >= 0);
 
     /* a held pad, then the link goes: let go */

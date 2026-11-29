@@ -34,12 +34,15 @@ typedef rfmv_rgb_t rgb_t;
  *   row 2  F  G  A  B  C  D  E  F        (keys 0 2 4 6 7 9 11 12)
  *   row 3  F# G# A# -  C# D# -  F#       (keys 13 15 17, 20 22, 25)
  *   row 4  G  A  B  C  D  E  F  G        (keys 14 16 18 19 21 23 24 26) */
+/* (2026-11-29, asked for) the lower octave at the bottom; Global settings' Low Octave Top: the rows two up or down, as
+ * before (pad_key) */
 static const int8_t PAD_KEY[RFM_MOVE_NPADS] = {
-    14, 16, 18, 19, 21, 23, 24, 26,   /* row 4 (bottom) */
-    13, 15, 17, -1, 20, 22, -1, 25,   /* row 3 */
-    0,  2,  4,  6,  7,  9,  11, 12,   /* row 2 */
-    -1, 1,  3,  5,  -1, 8,  10, -1,   /* row 1 (top) */
+    0,  2,  4,  6,  7,  9,  11, 12,   /* row 4 (bottom) */
+    -1, 1,  3,  5,  -1, 8,  10, -1,   /* row 3 */
+    14, 16, 18, 19, 21, 23, 24, 26,   /* row 2 */
+    13, 15, 17, -1, 20, 22, -1, 25,   /* row 1 (top) */
 };
+static int pad_key(const rfm_move_settings_t *s, int p) { return PAD_KEY[s->low_top ? (p + 16) % RFM_MOVE_NPADS : p]; }
 /* steps 1..16: the 16 white keys, F3 .. G5 */
 static const int8_t STEP_KEY[RFM_MOVE_NSTEPS] = { 0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26 };
 /* knobs 1..8 in the FM-1 layout (0.8.0, proposal 2): 1 SELECT, 2 PRESETS, 3 ALGO, 4 none, 5..8 K1..K4 */
@@ -89,7 +92,7 @@ static const char *const ENC_NAMES[8] = { "SELECT", "ALGO", "K1", "K2", "K3", "K
 const char *const NOTE_NAMES[12] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };   /* (Ableton's: flats) */
 static const uint8_t DEFAULT_CC[RFM_MOVE_NBANKS] = { 16, 24, 102, 110 };
 
-int rfm_move_pad_key(int pad) { return pad >= 0 && pad < RFM_MOVE_NPADS ? PAD_KEY[pad] : -1; }
+int rfm_move_pad_key(const rfm_move_settings_t *s, int pad) { return pad >= 0 && pad < RFM_MOVE_NPADS ? pad_key(s, pad) : -1; }
 int rfm_move_step_key(int step) { return step >= 0 && step < RFM_MOVE_NSTEPS ? STEP_KEY[step] : -1; }
 int rfm_move_knob_enc(int knob) { return knob >= 0 && knob < RFM_MOVE_NKNOBS ? KNOB_ENC[knob] : -1; }
 int rfm_move_button_of(int cc)
@@ -202,7 +205,8 @@ uint32_t rfm_move_save(const rfm_move_settings_t *s, uint8_t o[RFM_MOVE_SETTINGS
     *p++ = s->fw_track, *p++ = s->fw_scope, *p++ = (uint8_t)(s->fw_filter & 0xFF), *p++ = (uint8_t)(s->fw_filter >> 8);
     *p++ = s->fw_cat_scope, *p++ = (uint8_t)(s->fx_page | (s->fw_fx ? 0x80 : 0));   /* (version 4; 0.4.5: FX setup's
                                                          * memory in bit 7) */
-    *p++ = (uint8_t)(s->pop_half | (s->fw_play ? 2 : 0));   /* (version 5; 0.14.0: FW Play in bit 1) */
+    *p++ = (uint8_t)(s->pop_half | (s->fw_play ? 2 : 0) | (s->low_top ? 4 : 0));   /* (version 5; 0.14.0: FW Play in
+                                                         * bit 1; 2026-11-29: Low Octave in bit 2) */
     *p++ = s->speech;                                   /* (version 6) */
     {                                                   /* (version 7, 0.8.0) the slots, then the locks */
         int i;
@@ -275,7 +279,7 @@ int rfm_move_load(rfm_move_settings_t *s, const uint8_t *b, uint32_t n)
         s->fw_fx = p[8] >> 7;
     }
     if (b[3] >= 5)                                      /* (0.5.9; older: the whole screen, the default) */
-        s->pop_half = p[9] & 1, s->fw_play = p[9] >> 1 & 1;   /* (0.14.0: FW Play, bit 1) */
+        s->pop_half = p[9] & 1, s->fw_play = p[9] >> 1 & 1, s->low_top = p[9] >> 2 & 1;   /* (FW Play, Low Octave) */
     if (b[3] >= 6)                                      /* (0.6.12; older: not chosen, the host's default) */
         s->speech = p[10] <= 3 ? p[10] : 0;
     if (s->mode == RFM_MOVE_MODE_CONTROL)
@@ -1172,7 +1176,7 @@ static void on_pad(rfm_move_t *m, int p, int vel, uint32_t now)
         return;
     }
     if (!midi_mode(m)) {
-        const int k = PAD_KEY[p];
+        const int k = pad_key(&m->s, p);
         if (k >= 0) {
             h->kind = H_KEY, h->a = (uint8_t)k;
             key_hold(m, k, vel);
@@ -2606,7 +2610,7 @@ static void wanted(const rfm_move_t *m, uint8_t w[RFM_MOVE_NLEDS][3])
     int i;
     for (i = 0; i < RFM_MOVE_NPADS; i++) {
         if (fm1) {
-            const int k = PAD_KEY[i];
+            const int k = pad_key(&m->s, i);
             const int lv = k >= 0 ? alpha(level_of(m, 14 + k)) : 0;
             c[i] = k < 0 ? OFF : m->pad_down[i] ? mode : sc((0x54A >> ((k + 5) % 12)) & 1 ? PINK : WHITE, lv > FLOOR ? lv : FLOOR);
         } else

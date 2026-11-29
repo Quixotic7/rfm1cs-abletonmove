@@ -598,6 +598,9 @@ typedef struct {
                                                          * that goes to the firmware is its own only), 1 Both (it also
                                                          * starts / stops the Move's transport). Saved in pop_half's
                                                          * byte, bit 1 (no new version: older cores read bit 0 only) */
+    uint8_t low_top;                                    /* (2026-11-29) Global settings' Low Octave, the FM-1 layout's
+                                                         * pads: 0 Bottom (the default: the lower octave on the bottom
+                                                         * two rows), 1 Top (as before). Saved there too, bit 2 */
     /* (version 8, 0.15.0) the sampler app's settings, by RFM_MOVE_SMP_*: the source (RFM_MOVE_SMP_SRC_*), the mode
      * (RFM_MOVE_SMP_M_*), the length (an index: Open, 1, 2, 4, 8, 16, 32 bars), the threshold -60..0 dB, the input
      * level -24..24 dB, the monitor 0 / 1 / 2 (Auto), where a take goes (RFM_MOVE_SMP_TO_*). Older images load the defaults */
@@ -2776,7 +2779,7 @@ int rfm_move_loop_peaks(rfm_move_t *m, int slot, uint32_t from, uint32_t count, 
 int rfm_move_loop_count_in(const rfm_move_t *m);
 
 /* ---- the mapping, for hosts' help pages and the tests */
-int rfm_move_pad_key(int pad);                          /* FM-1 mode: the key a pad plays, -1 none */
+int rfm_move_pad_key(const rfm_move_settings_t *s, int pad);   /* FM-1 mode: the key a pad plays, -1 none */
 int rfm_move_step_key(int step);                        /* FM-1 mode: the white key a step plays */
 int rfm_move_button_of(int move_cc);                    /* FM-1 button a Move button presses, -1 none */
 int rfm_move_knob_enc(int knob);                        /* FM-1 mode: the encoder knob 0..7 turns, -1 none */

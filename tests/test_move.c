@@ -79,43 +79,51 @@ static const char *key_name(int k) { return NAMES[(53 + k) % 12]; }
 static int key_black(int k) { return (0x54A >> ((k + 5) % 12)) & 1; }
 static int pad_of(int row, int col) { return (4 - row) * 8 + (col - 1); }
 
-static void test_fm1_pads(void)
+/* (2026-11-29) top 0: the lower octave at the bottom (the default); 1: Low Octave Top, the design's order */
+static void fm1_pads(int top)
 {
     rfm_move_t m;
+    rfm_move_settings_t s;
+    const int lo = top ? 2 : 4, hi = top ? 4 : 2;       /* (their white rows) */
     int row, col, k, seen[27] = { 0 }, nkeys = 0;
+    rfm_move_settings_default(&s);
+    CHECK(s.low_top == 0);
+    s.low_top = (uint8_t)top;
     for (row = 1; row <= 4; row++)
         for (col = 1; col <= 8; col++) {
-            const int p = pad_of(row, col), key = rfm_move_pad_key(p);
-            if (!DESIGN[row - 1][col - 1][0]) {
+            const int p = pad_of(row, col), key = rfm_move_pad_key(&s, p);
+            const char *const want = DESIGN[top ? row - 1 : (row + 1) % 4][col - 1];
+            if (!want[0]) {
                 CHECKF(key < 0, "pad-%d-%d is unused in the design, plays %d", row, col, key);
                 continue;
             }
-            CHECKF(key >= 0 && key < 27 && !strcmp(key_name(key), DESIGN[row - 1][col - 1]),
+            CHECKF(key >= 0 && key < 27 && !strcmp(key_name(key), want),
                    "pad-%d-%d: key %d (%s), the design says %s", row, col, key, key >= 0 ? key_name(key) : "-",
-                   DESIGN[row - 1][col - 1]);
+                   want);
             if (key >= 0 && key < 27)
                 seen[key]++, nkeys++;
         }
     CHECK(nkeys == 27);
     for (k = 0; k < 27; k++)
         CHECKF(seen[k] == 1, "key %d on %d pads", k, seen[k]);
-    /* the low octave is rows 1-2 (F3..F4), the high one rows 3-4 (F#4..G5); whites ascend along their rows */
+    /* the low octave is two rows (F3..F4), the high one the other two (F#4..G5); whites ascend along their rows */
     for (col = 1; col <= 8; col++) {
-        CHECK(rfm_move_pad_key(pad_of(2, col)) <= 12 && !key_black(rfm_move_pad_key(pad_of(2, col))));
-        CHECK(rfm_move_pad_key(pad_of(4, col)) >= 14 && !key_black(rfm_move_pad_key(pad_of(4, col))));
+        CHECK(rfm_move_pad_key(&s, pad_of(lo, col)) <= 12 && !key_black(rfm_move_pad_key(&s, pad_of(lo, col))));
+        CHECK(rfm_move_pad_key(&s, pad_of(hi, col)) >= 14 && !key_black(rfm_move_pad_key(&s, pad_of(hi, col))));
         if (col > 1) {
-            CHECK(rfm_move_pad_key(pad_of(2, col)) > rfm_move_pad_key(pad_of(2, col - 1)));
-            CHECK(rfm_move_pad_key(pad_of(4, col)) > rfm_move_pad_key(pad_of(4, col - 1)));
+            CHECK(rfm_move_pad_key(&s, pad_of(lo, col)) > rfm_move_pad_key(&s, pad_of(lo, col - 1)));
+            CHECK(rfm_move_pad_key(&s, pad_of(hi, col)) > rfm_move_pad_key(&s, pad_of(hi, col - 1)));
         }
     }
-    CHECK(rfm_move_pad_key(pad_of(2, 1)) == 0 && rfm_move_pad_key(pad_of(4, 8)) == 26);
-    CHECK(rfm_move_pad_key(pad_of(3, 1)) == 13 && rfm_move_pad_key(pad_of(3, 8)) == 25);
+    CHECK(rfm_move_pad_key(&s, pad_of(lo, 1)) == 0 && rfm_move_pad_key(&s, pad_of(hi, 8)) == 26);
+    CHECK(rfm_move_pad_key(&s, pad_of(hi - 1, 1)) == 13 && rfm_move_pad_key(&s, pad_of(hi - 1, 8)) == 25);
 
     /* through the input: velocity, pressure, release */
     rfm_move_init(&m, NULL, on_act, NULL);
+    m.s.low_top = (uint8_t)top;
     for (row = 1; row <= 4; row++)
         for (col = 1; col <= 8; col++) {
-            const int p = pad_of(row, col), key = rfm_move_pad_key(p);
+            const int p = pad_of(row, col), key = rfm_move_pad_key(&s, p);
             clear();
             pad(&m, p, 90);
             if (key < 0) {
@@ -138,6 +146,32 @@ static void test_fm1_pads(void)
         }
     CHECK(rfm_move_lean(127) == 100 && rfm_move_lean(64) == 50 && rfm_move_lean(0) == 0);
 }
+static void test_fm1_pads(void)
+{
+    rfm_move_t m;
+    rfm_move_settings_t s, s2;
+    uint8_t blob[RFM_MOVE_SETTINGS_BYTES];
+    int v;
+    fm1_pads(0);
+    fm1_pads(1);
+    /* the order changed with a pad held: its release lets go what it pressed */
+    rfm_move_init(&m, NULL, on_act, NULL);
+    clear(), pad(&m, pad_of(4, 1), 90);
+    CHECK(nact == 1 && acts[0].index == 0 && acts[0].down);
+    m.s.low_top = 1;
+    clear(), pad(&m, pad_of(4, 1), 0);
+    CHECK(nact >= 1 && acts[0].kind == RFM_MOVE_ACT_KEY && acts[0].index == 0 && !acts[0].down);
+    clear(), pad(&m, pad_of(4, 1), 90), pad(&m, pad_of(4, 1), 0);
+    CHECK(nact >= 1 && acts[0].index == 14);
+    /* saved in the byte of Popup size and FW Play, each kept apart; a file from before: Bottom */
+    for (v = 0; v < 8; v++) {
+        rfm_move_settings_default(&s);
+        s.pop_half = v & 1, s.fw_play = v >> 1 & 1, s.low_top = v >> 2 & 1;
+        rfm_move_save(&s, blob);
+        CHECK(rfm_move_load(&s2, blob, sizeof blob) == 0 && s2.pop_half == s.pop_half && s2.fw_play == s.fw_play &&
+              s2.low_top == s.low_top);
+    }
+}
 
 static void test_steps(void)
 {
@@ -159,9 +193,9 @@ static void test_steps(void)
     CHECK(rfm_move_step_key(0) == 0 && rfm_move_step_key(15) == 26);
     /* a white key held by a pad and a step: down with the first, up with the last */
     clear();
-    pad(&m, pad_of(2, 1), 80);
+    pad(&m, pad_of(4, 1), 80);
     step(&m, 0, 1);
-    pad(&m, pad_of(2, 1), 0);
+    pad(&m, pad_of(4, 1), 0);
     CHECK(nact == 1);
     step(&m, 0, 0);
     CHECK(nact == 2 && has(RFM_MOVE_ACT_KEY, 0, 0, 0));
@@ -344,8 +378,8 @@ static void test_modes(void)
     rfm_move_t m;
     rfm_move_init(&m, NULL, on_act, NULL);
     CHECK(m.s.mode == RFM_MOVE_MODE_FM1 && rfm_move_slot_layout(&m, 0) == RFM_MOVE_LAY_FM1);
-    pad(&m, pad_of(2, 1), 100);
-    pad_at(&m, pad_of(2, 1), 40);
+    pad(&m, pad_of(4, 1), 100);
+    pad_at(&m, pad_of(4, 1), 40);
     step(&m, 4, 1);
     button(&m, MR_CC_SHIFT, 1);
     clear();
@@ -365,7 +399,7 @@ static void test_modes(void)
     track(&m, 0, 0);                                    /* (its menu used: no tap) */
     CHECK(m.track_held == 0 && m.s.mode == RFM_MOVE_MODE_SEQ && m.pop != POP_LAYOUT);
     clear();
-    pad(&m, pad_of(2, 1), 0), step(&m, 4, 0), button(&m, MR_CC_SHIFT, 0);   /* the old presses' ends: nothing */
+    pad(&m, pad_of(4, 1), 0), step(&m, 4, 0), button(&m, MR_CC_SHIFT, 0);   /* the old presses' ends: nothing */
     CHECK(nact == 0);
     clear();
     tap(&m, 0);                                         /* the slot's tap: its layout played (its track view), named */
@@ -685,12 +719,12 @@ static void test_leds(void)
         if (out[i].cc && out[i].number == MR_CC_TRACK1)
             CHECK(out[i].rgb && out[i].r == 0xc4 && out[i].g == 0x3a && out[i].b == 0xff);
     CHECK(rfm_move_leds(&m, out, RFM_MOVE_NLEDS) == 0);
-    /* key 0's LED (F3: the keymap's id 14 at row 4 column 3 -> levels[3 * 4 + 3]) lights pad-2-1 and step 1 */
+    /* key 0's LED (F3: the keymap's id 14 at row 4 column 3 -> levels[3 * 4 + 3]) lights pad-4-1 and step 1 */
     lv[3 * 4 + 3] = 255;
     rfm_move_panel(&m, lv, 0);
     n = rfm_move_leds(&m, out, RFM_MOVE_NLEDS);
     CHECK(n == 2);
-    CHECK(n == 2 && !out[0].cc && out[0].number == MR_NOTE_PAD0 + pad_of(2, 1) && out[0].r == 255 && out[0].g == 255);
+    CHECK(n == 2 && !out[0].cc && out[0].number == MR_NOTE_PAD0 + pad_of(4, 1) && out[0].r == 255 && out[0].g == 255);
     CHECK(n == 2 && !out[1].cc && out[1].number == MR_NOTE_STEP0 + 0 && out[1].r == 255);
     rfm_move_panel(&m, lv, 0);                          /* the same again: nothing */
     CHECK(rfm_move_leds(&m, out, RFM_MOVE_NLEDS) == 0);
@@ -698,7 +732,7 @@ static void test_leds(void)
     lv[2 * 4 + 3] = 255;
     rfm_move_panel(&m, lv, 0);
     n = rfm_move_leds(&m, out, RFM_MOVE_NLEDS);
-    CHECK(n == 1 && out[0].number == MR_NOTE_PAD0 + pad_of(1, 2) && out[0].r == 0xff && out[0].g == 0x7a && out[0].b == 0xa8);
+    CHECK(n == 1 && out[0].number == MR_NOTE_PAD0 + pad_of(3, 2) && out[0].r == 0xff && out[0].g == 0x7a && out[0].b == 0xa8);
     /* PLAY's green (and PLAY id 12 at row 2 column 10) */
     rfm_move_panel(&m, lv, 255);
     n = rfm_move_leds(&m, out, RFM_MOVE_NLEDS);
@@ -919,7 +953,7 @@ static void test_screen(void)
     button(&m, MR_CC_REC, 1);
     button(&m, MR_CC_RIGHT, 1);
     /* keys: F3 (key 0, the first natural) and F#3 (key 1, the first gap's block) and G5 (key 26, the last) held */
-    pad(&m, 16, 100), pad(&m, 25, 100), pad(&m, 7, 100);
+    pad(&m, 0, 100), pad(&m, 9, 100), pad(&m, 23, 100);
     rfm_move_screen(&m, NULL, out);
     for (y = 26; y < 29; y++)
         for (x = 34; x < 37; x++)
@@ -930,7 +964,7 @@ static void test_screen(void)
     CHECK(!px_at(out, 53, 43) && !px_at(out, 54, 46) && px_at(out, 50, 43));
     CHECK(art_diff(out) == 9 + 9 + 3 + 3 * 8);
     gold("fm1_live", out, GOLD_FM1_LIVE);
-    pad(&m, 16, 0), pad(&m, 25, 0), pad(&m, 7, 0);
+    pad(&m, 0, 0), pad(&m, 9, 0), pad(&m, 23, 0);
     button(&m, MR_CC_REC, 0), button(&m, MR_CC_RIGHT, 0);
     memset(lv, 0, sizeof lv);
     rfm_move_panel(&m, lv, 0);
@@ -1906,16 +1940,16 @@ static void test_labels(void)
     CHECK(rfmv_pop_up(&m, POP_LABEL));                  /* (held: it stays) */
 
     /* a button held: every other control pressed shows its label at once */
-    pad(&m, 16, 100);                                   /* F3 */
+    pad(&m, 0, 100);                                    /* F3 */
     rfm_move_screen(&m, NULL, out);
     CHECK(m.pop == POP_LABEL && m.pop_i == RFM_MOVE_LBL_WHITE0 && left_lit(out) > 20);
     sheet_add(out, "key_kick");
-    pad(&m, 16, 0);
-    pad(&m, 25, 100);                                   /* F#3: three rows */
+    pad(&m, 0, 0);
+    pad(&m, 9, 100);                                   /* F#3: three rows */
     rfm_move_screen(&m, NULL, out);
     CHECK(m.pop_i == RFM_MOVE_LBL_BLACK0 && lit_in(out, 0, 3, 64, 19) > 0 && lit_in(out, 0, 45, 64, 61) > 0);
     sheet_add(out, "key_clear_all");
-    pad(&m, 25, 0);
+    pad(&m, 9, 0);
     step(&m, 15, 1);                                    /* step 16: G5 */
     CHECK(m.pop_i == RFM_MOVE_LBL_WHITE0 + 15);
     rfm_move_screen(&m, NULL, out);

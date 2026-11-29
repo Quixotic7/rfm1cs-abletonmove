@@ -576,8 +576,8 @@ static void test_external(void)
         jog(m, 9);                                      /* (the last row; (0.6.10) the battery the header: "--" until
                                                          * its first STATUS) */
         rfm_move_screen(m, NULL, out);
-        CHECK(m->battery == -1 && m->gl_row == rfmv_global_rows(m) - 1 && rfmv_global_rows(m) == 7);   /* (0.12.0: Launch;
-                                                         * 0.14.0: FW Play) */
+        CHECK(m->battery == -1 && m->gl_row == rfmv_global_rows(m) - 1 && rfmv_global_rows(m) == 8);   /* (0.12.0: Launch;
+                                                         * 0.14.0: FW Play; 2026-11-29: Low Octave) */
         CHECK(rfm_move_set_battery(m, 63, 0) == 1 && rfm_move_set_battery(m, 63, 0) == 0);
         CHECK(rfm_move_set_battery(m, 120, 0) == 1 && m->battery == 100);   /* (clamped) */
         rfm_move_set_battery(m, 63, 0);
@@ -594,9 +594,9 @@ static void test_external(void)
         int i, ex = 0;
         uint8_t out[MR_SCREEN_BYTES];
         rfm_move_fw_caps(m, caps | RFM_MOVE_CAP_EXIT);
-        CHECK(rfmv_global_rows(m) == 8);
+        CHECK(rfmv_global_rows(m) == 9);
         jog(m, 9);
-        CHECK(m->gl_row == 7 && !m->gl_edit);
+        CHECK(m->gl_row == 8 && !m->gl_edit);
         {                                               /* (2026-11-26) the row's words: named, then asked */
             char w[48];
             rfmv_global_words(m, w, sizeof w);
@@ -612,7 +612,7 @@ static void test_external(void)
         press(m, MR_CC_BACK);
         CHECK(!m->gl_edit && m->seq.smenu == RFM_MOVE_SM_GLOBAL);
         jog_click(m), jog(m, 1);
-        CHECK(!m->gl_edit && m->gl_row == 7);
+        CHECK(!m->gl_edit && m->gl_row == 8);
         for (i = 0; i < nact; i++)
             ex += acts[i].a.kind == RFM_MOVE_ACT_EXIT;
         CHECK(ex == 0);
@@ -622,9 +622,9 @@ static void test_external(void)
         CHECK(ex == 1 && !m->gl_edit);
         jog(m, -9);
         rfm_move_fw_caps(m, caps);
-        CHECK(rfmv_global_rows(m) == 7);
+        CHECK(rfmv_global_rows(m) == 8);
         jog(m, 9);                                      /* (2026-11-26) without the cap: no Exit row to reach */
-        CHECK(m->gl_row == 6);
+        CHECK(m->gl_row == 7);
         nact = 0, jog_click(m), jog_click(m);
         for (i = 0, ex = 0; i < nact; i++)
             ex += acts[i].a.kind == RFM_MOVE_ACT_EXIT;

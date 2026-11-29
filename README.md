@@ -229,10 +229,10 @@ settings' Popup size: the whole screen, or the left half with the firmware's scr
 
 | Move | FM-1 |
 |---|---|
-| pads, row 2 (second from the top) | white keys F G A B C D E F: keys 0 2 4 6 7 9 11 12 (F3..F4) |
-| pads, row 1 (top), columns 2 3 4 6 7 | F# G# A# C# D#: keys 1 3 5 8 10 (columns 1, 5, 8 off) |
-| pads, row 4 (bottom) | white keys G A B C D E F G: keys 14 16 18 19 21 23 24 26 (G4..G5) |
-| pads, row 3, columns 1 2 3 5 6 8 | F# G# A# C# D# F#: keys 13 15 17 20 22 25 (columns 4, 7 off) |
+| pads, row 4 (bottom) | white keys F G A B C D E F: keys 0 2 4 6 7 9 11 12 (F3..F4). (2026-11-29) Global settings' Low Octave on Top: rows 3, 4 and rows 1, 2 change places |
+| pads, row 3, columns 2 3 4 6 7 | F# G# A# C# D#: keys 1 3 5 8 10 (columns 1, 5, 8 off) |
+| pads, row 2 | white keys G A B C D E F G: keys 14 16 18 19 21 23 24 26 (G4..G5) |
+| pads, row 1 (top), columns 1 2 3 5 6 8 | F# G# A# C# D# F#: keys 13 15 17 20 22 25 (columns 4, 7 off) |
 | steps 1..16 | the 16 white keys in order (key 0 F3 .. key 26 G5), velocity 100 |
 | pad velocity / poly aftertouch | the key's velocity / pressure (0..127; `rfm_move_lean` gives key_lean 0..100) |
 | Capture Sample Mute Delete Copy Shift Menu Undo Loop Play Rec Left Right | FX SEL ENV LFO EDIT GLO HOME SAVE ARP PLAY REC OCT- OCT+ |
@@ -626,7 +626,7 @@ lock dim (a turn writes one), locked ones by their value.
 | 1 Set Overview | the project grid |
 | 2 Global Settings | (0.6.2) a list on the jog wheel, sticky (Shift + step 2 again, or Back when not editing, closes it; 0.12.0, l2: Menu no longer does, and it has its jog over the Mixer and Routing too). (0.6.10, the owner's direction A) On top the Move's battery: an icon filled to the charge and the percentage at 2x ("--" until the first STATUS: Move Remote's STATUS byte 4 as the surface reports it, taken as 0..100 %, clamped; the host passes it with `rfm_move_set_battery`), "GLOBAL" on the right, a rule under them. Rows (0.6.12: Speech first, then the others; four show, the list scrolls): Speech (Off, On, Jog: see Speech modes), Clock (Auto, Int, Ext; Int is the default (0.5.5); Auto follows a firmware only once it is a clock master: a Start or Continue, then 24 steady clocks, until its Stop), Velocity (the option, as the Velocity menu), Fixed level, Popup size (FM-1 mode's popups: Full, the default, or Half, 0.5.9), (0.12.0) Launch (when a clicked
 clip, scene or stop takes effect: Instant, 1 Beat, 1 Bar (the default), 2 Bars, 4 Bars, Clip: the end of the loop the
-track plays; saved with the project, version 8; a clip's own Launch wins), (0.14.0) FW Play (Firmware, the default:
+track plays; saved with the project, version 8; a clip's own Launch wins), (2026-11-29) Low Octave (the FM-1 layout's pads: Bottom, the default, or Top), (0.14.0) FW Play (Firmware, the default:
 a Play that goes to the firmware (the FM-1 layout, the FM-1 page's Knobs+Keys, a takeover that claims Play) is its own
 only; Both: that Play press also starts / stops the Move's transport; Shift + Play, the firmware's shifted Play, never;
 saved with the settings, `fw_play`, in the Popup size byte's bit 1). Turn the jog: the selected row (inverted) moves; click: edit its value (the row framed, the value inverted between small arrows), the jog changes it; click again or Back: done. While it is open it owns the controls: no knob, pad, step or button reaches the FM-1, the firmware or the sequencer (the knobs do nothing; their touches show nothing); releases pass, so a pad held before it opened lets go; the Track buttons and Shift + step 2 pass |

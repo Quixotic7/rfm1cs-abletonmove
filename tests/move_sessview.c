@@ -5294,6 +5294,12 @@ static void test_n24_fw_play(void)
     CHECK(M.seq.smenu == RFM_MOVE_SM_GLOBAL);
     for (i = 0; i < 10; i++)
         jog(1);
+    clear(), jog_click(), jog(1);                       /* (2026-11-29) the last row: Low Octave, Bottom at first */
+    CHECKF(M.s.low_top == 1 && count(RFM_MOVE_ACT_SETTINGS) >= 1 && strstr(said, "Low Octave: Top"), "said %s", said);
+    write_pbm("n24_low_octave");
+    jog(-1);
+    CHECK(M.s.low_top == 0);
+    jog_click(), jog(-1);
     clear(), jog_click(), jog(1);
     CHECK(M.s.fw_play == 1 && count(RFM_MOVE_ACT_SETTINGS) >= 1);
     CHECKF(strstr(said, "FW Play: Both") != NULL, "said %s", said);

@@ -67,7 +67,7 @@ export const READOUT = { PARAM: 1, PRESET: 2, MESSAGE: 3, BIPOLAR: 1 };   // (RF
 export const CAT = { SYNTH: 1, GROOVEBOX: 2, CHORDS: 4, DRUMS: 8, OTHER: 16 };
 export const FW_FAILED = -1, FW_BUSY = -2;
 export const CLOCK = { AUTO: 0, INT: 1, EXT: 2 };
-export const PROJECTS = 32, PROJECT_MAX = 40572;   // (RFM_MOVE_PROJECT_MAX, version 9 blobs (0.13.0); mw_project_max())
+export const PROJECTS = 32, PROJECT_MAX = 55460;   // (RFM_MOVE_PROJECT_MAX, version 20 blobs (0.17.0); mw_project_max())
 export const FILE_ONE = 1, FILE_SET = 2, FILE_MAX = 8 + PROJECTS * (10 + PROJECT_MAX);   // (store.h RFM1CS_FILE_*)
 export const TONES = ["off", "busy", "on", "bad"];   // (RFM1CS_TONE_*)
 export const MODE = { FM1: 0, MIDI: 1, CONTROL: 2, SEQ: 3, TAKEOVER: 4 };   // (0.8.0: CONTROL is MIDI)
@@ -81,7 +81,7 @@ export const STORE_PENDING = -2;
 const EV_NAMES = { 1: "send", 2: "open", 3: "close", 4: "action", 5: "released", 6: "lost", 7: "bye", 8: "status", 100: "loaded" };
 const STORE_KINDS = { projectSave: ACT.PROJECT_SAVE, projectLoad: ACT.PROJECT_LOAD, projectDelete: ACT.PROJECT_DELETE,
   projectCut: ACT.PROJECT_CUT, projectCopy: ACT.PROJECT_COPY, projectPaste: ACT.PROJECT_PASTE, projectColor: ACT.PROJECT_COLOR };
-export const SCREEN_BYTES = 1024, SETTINGS_BYTES = 137, NLEDS = 92, POPUP_MS = 1000;   // (RFM_MOVE_POPUP_MS: a popup stays this long)
+export const SCREEN_BYTES = 1024, SETTINGS_BYTES = 138, NLEDS = 92, POPUP_MS = 1000;   // (RFM_MOVE_POPUP_MS: a popup stays this long)
 const ACT_BYTES = 10, ACT_EXT = 24, LED_BYTES = 6;   // (0.6.6: + mroute[3])
 // pressure 0..127 as key_lean 0..100 (move.h rfm_move_lean)
 export const lean = (p) => Math.floor((Math.max(0, Math.min(127, p | 0)) * 100 + 63) / 127);
@@ -326,7 +326,7 @@ export class MoveCore {
   }
   padNote(pad) { return this.M._mw_pad_note(this.w, pad | 0); }
   // the FM-1 mode's mapping (tests, help)
-  padKey(pad) { return this.M._mw_pad_key(pad | 0); }
+  padKey(pad) { return this.M._mw_pad_key(this.w, pad | 0); }
   stepKey(step) { return this.M._mw_step_key(step | 0); }
   buttonOf(cc) { return this.M._mw_button_of(cc | 0); }
   knobEnc(knob) { return this.M._mw_knob_enc(knob | 0); }

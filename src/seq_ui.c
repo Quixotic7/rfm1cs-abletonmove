@@ -4076,12 +4076,12 @@ static void fit2(mr_canvas_t *cv, int x, int y, const char *s, int w)   /* 2x wh
  * its value (the value inverted, the jog changes it), a click again (or Back) leaves the edit; Back closes the menu.
  * While it is open it takes the Move's controls (nothing reaches the FM-1, the firmware or the sequencer); releases
  * pass, so nothing pressed before stays held; Track buttons and Shift + step 2 (its own toggle) pass too */
-enum { GL_SPEECH, GL_CLOCK, GL_VEL, GL_LEVEL, GL_POPUP, GL_LAUNCH, GL_FWPLAY, GL_EXIT, GL_N };   /* (2026-11-25: Exit, last, only
+enum { GL_SPEECH, GL_CLOCK, GL_VEL, GL_LEVEL, GL_POPUP, GL_LAUNCH, GL_FWPLAY, GL_OCT, GL_EXIT, GL_N };   /* (2026-11-25: Exit, last, only
                                                          * with RFM_MOVE_CAP_EXIT) */   /* (0.14.0: FW Play) */   /* (0.12.0: Launch, the project's launch
                                                          * quantization) */   /* (0.6.10: the battery a header, no longer a row;
                                                          * 0.6.12: Speech first, the rest scroll) */
 static const char *const GL_NAME[GL_N] = { "Speech", "Clock", "Velocity", "Fixed level", "Popup size", "Launch",
-                                            "FW Play", "Exit" };
+                                            "FW Play", "Low Octave", "Exit" };
 /* (0.12.0) the launch quantizations as a list (the menus' order) and their names */
 const char *rfmv_lq_name(int lq)
 {
@@ -4112,6 +4112,7 @@ static void gl_value(const rfm_move_t *m, int r, char *o, int cap, int spoken)
     case GL_LEVEL: snprintf(o, (size_t)cap, "%d", m->s.vel_level); break;
     case GL_LAUNCH: snprintf(o, (size_t)cap, "%s", rfmv_lq_name(m->seq.launch_q)); break;
     case GL_FWPLAY: snprintf(o, (size_t)cap, "%s", m->s.fw_play ? "Both" : "Firmware"); break;
+    case GL_OCT: snprintf(o, (size_t)cap, "%s", m->s.low_top ? "Top" : "Bottom"); break;   /* (the FM-1 layout's) */
     case GL_EXIT: snprintf(o, (size_t)cap, "%s", m->gl_edit ? "Exit?" : ""); break;   /* (a click asks, a second leaves) */
     default: snprintf(o, (size_t)cap, "%s", m->s.pop_half ? "Half" : "Full"); break;
     }
@@ -4158,6 +4159,12 @@ static void gl_change(rfm_move_t *m, int r, int d)
         const int v = clampi(m->s.fw_play + d, 0, 1);
         if (v != m->s.fw_play)
             m->s.fw_play = (uint8_t)v, rfmv_changed(m);
+        break;
+    }
+    case GL_OCT: {
+        const int v = clampi(m->s.low_top + d, 0, 1);
+        if (v != m->s.low_top)
+            m->s.low_top = (uint8_t)v, rfmv_changed(m);
         break;
     }
     default: break;

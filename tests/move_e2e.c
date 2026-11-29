@@ -174,12 +174,12 @@ int main(int argc, char **argv)
         return 1;
     CHECK(mr_hello(c)->caps & MR_CAP_SIMULATOR, "it is the simulator");
 
-    /* FM-1 mode: pad-2-1 (pad 16, note 84) = key 0 with velocity and pressure; Play; knob 1 = SELECT (0.8.0); the
+    /* FM-1 mode: pad-4-1 (pad 0, note 68) = key 0 with velocity and pressure; Play; knob 1 = SELECT (0.8.0); the
      * volume knob = MASTER; the jog wheel = SELECT; step 16 = key 26 */
-    inject(fifo, "note 84 100\nat 84 50\nnote 84 0\ncc 85 127\ncc 85 0\ncc 71 6\ncc 71 124\ncc 79 2\ncc 14 1\n"
+    inject(fifo, "note 68 100\nat 68 50\nnote 68 0\ncc 85 127\ncc 85 0\ncc 71 6\ncc 71 124\ncc 79 2\ncc 14 1\n"
                  "note 31 127\nnote 31 0\n");
     pump(c, 12, 3000);
-    CHECK(find(RFM_MOVE_ACT_KEY, 0, 1, 0) && g_acts[0].vel == 100, "pad-2-1 pressed: FM-1 key 0 down, velocity 100");
+    CHECK(find(RFM_MOVE_ACT_KEY, 0, 1, 0) && g_acts[0].vel == 100, "pad-4-1 pressed: FM-1 key 0 down, velocity 100");
     CHECK(find(RFM_MOVE_ACT_PRESS, 0, 0, 50) && find(RFM_MOVE_ACT_PRESS, 0, 0, 0), "its pressure 50, then 0");
     CHECK(find(RFM_MOVE_ACT_KEY, 0, 0, 0), "released: key 0 up");
     CHECK(find(RFM_MOVE_ACT_BTN, RFM_MOVE_B_PLAY, 1, 0) && find(RFM_MOVE_ACT_BTN, RFM_MOVE_B_PLAY, 0, 0), "Play: PLAY");

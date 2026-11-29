@@ -392,7 +392,7 @@ EMSCRIPTEN_KEEPALIVE void mw_state(const mw_t *w, int32_t *out)
 }
 
 /* the mapping (tests, help) */
-EMSCRIPTEN_KEEPALIVE int mw_pad_key(int pad) { return rfm_move_pad_key(pad); }
+EMSCRIPTEN_KEEPALIVE int mw_pad_key(mw_t *w, int pad) { return rfm_move_pad_key(&w->s.core.s, pad); }
 EMSCRIPTEN_KEEPALIVE int mw_step_key(int step) { return rfm_move_step_key(step); }
 EMSCRIPTEN_KEEPALIVE int mw_button_of(int cc) { return rfm_move_button_of(cc); }
 EMSCRIPTEN_KEEPALIVE int mw_knob_enc(int knob) { return rfm_move_knob_enc(knob); }

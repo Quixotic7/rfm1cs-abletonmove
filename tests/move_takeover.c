@@ -306,7 +306,7 @@ static void test_routing(void)
     pad(0, 100);
     tk_enter(0);
     pad(0, 0);
-    LOG("K14+|S0:4a/0|K14-|");
+    LOG("K0+|S0:4a/0|K0-|");
     rfm_move_release_all(&M);                           /* (the link lost: the firmware's let go too) */
     pad(1, 50);
     clear();

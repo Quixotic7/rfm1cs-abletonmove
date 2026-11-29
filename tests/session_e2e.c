@@ -171,10 +171,10 @@ int main(int argc, char **argv)
           "connected over TCP to the simulator (%s, via %d)", S.st.name, S.st.via);
     CHECK(S.st.led_writes == RFM_MOVE_NLEDS && S.st.screens == 1, "every LED painted (%u), one screen", S.st.led_writes);
 
-    /* FM-1 mode: pad-2-1 = key 0; Play; the volume knob = MASTER */
-    inject(fifo, "note 84 100\nnote 84 0\ncc 85 127\ncc 85 0\ncc 79 2\n");
+    /* FM-1 mode: pad-4-1 = key 0; Play; the volume knob = MASTER */
+    inject(fifo, "note 68 100\nnote 68 0\ncc 85 127\ncc 85 0\ncc 79 2\n");
     run(3000, 5);
-    CHECK(find(RFM_MOVE_ACT_KEY, 0, 1, 0) && find(RFM_MOVE_ACT_KEY, 0, 0, 0), "pad-2-1: key 0 down and up");
+    CHECK(find(RFM_MOVE_ACT_KEY, 0, 1, 0) && find(RFM_MOVE_ACT_KEY, 0, 0, 0), "pad-4-1: key 0 down and up");
     CHECK(find(RFM_MOVE_ACT_BTN, RFM_MOVE_B_PLAY, 1, 0) && find(RFM_MOVE_ACT_MASTER, 0, 0, 768 + 32), "Play, MASTER 800");
     memset(levels, 0, sizeof levels);
     levels[3 * 4 + 3] = 255;

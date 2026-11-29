@@ -916,8 +916,8 @@ static void test_global(void)
     SAID("V:Done|");
     CHECK(M.seq.smenu == RFM_MOVE_SM_GLOBAL && !M.gl_edit);
     jog(&M, 6);
-    SAID("V:FW Play: Firmware|");                       /* (the last row: it stays, said; 0.12.0: Launch; 0.14.0: FW
-                                                         * Play) */
+    SAID("V:Low Octave: Bottom|");                      /* (the last row: it stays, said; 0.12.0: Launch; 0.14.0: FW
+                                                         * Play; 2026-11-29: Low Octave) */
     rfm_move_set_battery(&M, 63, 0);
     rfm_move_screen(&M, NULL, out), write_pbm("global_battery.pbm", out);
     press(&M, MR_CC_BACK);
@@ -925,8 +925,8 @@ static void test_global(void)
     CHECK(!M.seq.smenu);
     open_global(&M);                                    /* (again: the row kept, no edit; the battery said) */
     SAID("E:Global settings, battery 63%|");
-    CHECK(M.gl_row == 6 && !M.gl_edit);
-    jog(&M, -5);
+    CHECK(M.gl_row == 7 && !M.gl_edit);
+    jog(&M, -6);
     SAID("V:Clock: Internal|");
     open_global(&M);                                    /* (its own toggle closes it) */
     SAID("E:Felucca, FM-1 layout|");

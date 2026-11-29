@@ -5,6 +5,15 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+### The FM-1 layout: the lower octave at the bottom (2026-11-29, asked for)
+
+- The FM-1 layout's pads now play F3..F4 on the bottom two rows and F#4..G5 on the top two, each octave's white keys
+  under its black ones. Global settings' **Low Octave** (Bottom, the default / Top) brings the old order back. It is
+  saved in Popup size's byte, bit 2 (no new version: a file from before is Bottom, an older core ignores it). A pad held
+  while it changes lets go the key it pressed. The steps and takeovers are as before.
+- `rfm_move_pad_key` takes the settings (`mw_pad_key` in the browser its instance).
+- The browser build: src/looper.c was missing from web/build.sh, and move-core.js had old project and settings sizes.
+
 ### The loop keys say what they do, and recording stays on the screen (2026-11-29, the owner's)
 
 - "We need some more feedback ... about what each key is doing, and when we are recording ... it's also not very
