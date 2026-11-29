@@ -1927,6 +1927,8 @@ typedef struct {                                        /* (RAM, looper.c) */
     uint32_t to_pms[16];                                /* a key's press (ms): its action's quantization from it */
     uint16_t to_used;                                   /* the keys held while the volume knob was used */
     uint16_t to_held;                                   /* key 4s whose hold (Next) has acted */
+    uint8_t to_nxt;                                     /* Next asked (a bit a lane): to_target is where the pedal
+                                                         * records, the lane's loop playing or not, until it does */
     uint8_t to_last[RFM_MOVE_LOOP_LANES];               /* the lane's loop played last (scene + 1): key 4 brings it back */
     uint16_t act_ago;                                   /* (looper.c act) the press this many ms before the action */
 } rfm_move_loop_t;

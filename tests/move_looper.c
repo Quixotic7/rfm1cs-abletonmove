@@ -951,6 +951,21 @@ static void t_steploop(void)
     CHECK(M.loop.to_target[0] == 2 && !count(RFM_MOVE_ACT_LOOP_LAUNCH));
     step(3, 0);
     CHECK(M.loop.to_target[0] == 2 && !count(RFM_MOVE_ACT_LOOP_LAUNCH));
+    /* (the owner on the Move, 2026-11-29: "I can't get it to record loops easily or move to the next loop") the loop
+     * still playing: Next again goes on to the slot after, and the pedal records there, not into nothing */
+    rest(), clear();
+    step(3, 1), adv_ms(RFM_MOVE_SEQ_HOLD_MS + 20), step(3, 0);
+    CHECKF(M.loop.to_target[0] == 3 && !count(RFM_MOVE_ACT_LOOP_LAUNCH), "Next again: target %d", M.loop.to_target[0]);
+    tap_step(0);
+    a = last(RFM_MOVE_ACT_LOOP_REC);
+    CHECKF(a && a->index == 2 && a->param == RFM_MOVE_LOOP_R_START, "Rec after Next, the lane playing: slot %d",
+           a ? a->index : -1);
+    tap_step(0);                                        /* (armed: cancelled; the loop plays on) */
+    CHECK(last(RFM_MOVE_ACT_LOOP_REC)->param == RFM_MOVE_LOOP_R_CANCEL);
+    rest(), clear();
+    tap_step(0);                                        /* no Next asked: the playing loop is kept, and it says so */
+    CHECK(!count(RFM_MOVE_ACT_LOOP_REC) && M.loop.to_ms && M.loop.to_fl_ms[0]);
+    M.loop.to_target[0] = 2;
     /* key 4 tapped: the playing lane stops at the launch time, quantized from the press (ago) */
     rest(), clear();
     step(3, 1), adv_ms(80), step(3, 0);

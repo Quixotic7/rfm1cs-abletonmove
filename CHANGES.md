@@ -5,6 +5,14 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+### The step looper: Next while the lane plays (2026-11-29, the owner on the Move)
+
+- "I can't get it to record loops easily or move to the next loop": with the lane's loop playing, **Next** (key 4 held)
+  picked a slot that the pedal (key 1) then ignored, and key 1 did nothing at all. Now Next's slot comes first
+  (`to_nslot`, `to_nxt`): key 1 records there, the lane playing or not, and pulses red until it does; Next again goes
+  on from it. Key 1 on a playing loop with no Next keeps the loop and says so (its key flashes). Dub, Replace and
+  Play / Stop still act on the loop that plays. move_looper's step looper test presses Rec after Next while it plays.
+
 - **The help context (2026-11-28; README "The help context").** `rfm_move_help_ctx` names what the user is doing on
   the Move now as a short key ("kit/warp", "looper/grid", "steplooper", "shift", "fm1" ..; unknown keys fall back to
   their parent) for a host's help (remoteFM14Move's page: its Help panel). Cheap enough for every frame. Tested in
