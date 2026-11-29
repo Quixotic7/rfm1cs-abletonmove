@@ -5,6 +5,11 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+- **The kit and Out in Routing (2026-11-29, the owner's: "the screen does not show the Kit, I think the kit should be
+  positioned on Column 3 below the firmwares ... put out routing pad to the lower right").** The kit's pad is column
+  3's bottom one (was column 4, top), the MIDI routes' Out the bottom right one (was under the firmwares). With the
+  kit, the screen has a fourth row: Kit under the firmwares (its sends drawn), and Out (solid when the chosen
+  firmware's MIDI goes there, a dotted line from each firmware that does). A firmware's pad held + the kit's: nothing.
 - **Play in the Mixer and Routing (2026-11-29, the owner's: "pressing Play inside of Mixer or routing does not
   work").** Play starts and stops the transport there as in a note layout (an armed loop's Count-in too), Shift + Play
   restarts every clip, and Play's light shows it. With Delete or Back held: nothing. Tested in move_looper (t_fxplay).

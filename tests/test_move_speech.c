@@ -1065,9 +1065,9 @@ static void test_mroute(void)
     pad(&M, fxpad(1, 0), 100);
     tap_pad(&M, fxpad(1, 1));
     SAID("V:Felucca to Melodee, on|");
-    tap_pad(&M, fxpad(1, 3));
+    tap_pad(&M, 7);
     SAID("V:Felucca to Out, on|");
-    tap_pad(&M, fxpad(1, 3));
+    tap_pad(&M, 7);
     SAID("V:Felucca to Out, off|");
     pad(&M, fxpad(1, 0), 0), rest_pop(&M), clear();
     pad(&M, fxpad(1, 1), 100);

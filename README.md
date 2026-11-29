@@ -1313,7 +1313,7 @@ length as a bar and the step keys light the steps it lasts in the pad's row colo
 **The sends.** Every pad has Send 1, 2, 3 (0..100 %; knob 8 Send 1, rows Send 1..3; the popup a bar, board H) to the
 three audio FX of FX setup. The kit is a fourth strip in the Mixer: knob 4 (lit) sets its level, pan or send as the
 right 4 x 4 chose, pad column 4 its meter (pink), the screen four strips ("Kit" the fourth). In Routing the kit has a
-pad of its own (column 4, top row, pink): chosen, knobs 1..5 are its level, pan, sends, the step keys 13..16 its tracks
+pad of its own (2026-11-29: under the firmwares, column 3, pink; it was column 4, top): chosen, knobs 1..5 are its level, pan, sends, the step keys 13..16 its tracks
 (on: the kit's alone, off the firmwares; 1..12 dark). `MIX` with slot `RFM_MOVE_KIT_SLOT` (3) gives the host the
 strip (level 0..127, 100 at first; pan 64 the centre; sends 0..127); a pad's own sends add to the strip's.
 

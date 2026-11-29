@@ -1298,13 +1298,34 @@ static void t_mixer(void)
     hit(29);                                            /* (the right 4 x 4's top row, second: Pan) */
     clear(), knob(3, -10);
     CHECK(M.fw.mix_par == RFM_MOVE_MIXP_PAN && (a = last(RFM_MOVE_ACT_MIX)) && a->mix[1] == 54);
-    /* Routing: the kit's pad (column 4, top), its strip, its tracks */
+    /* Routing: (2026-11-29, the owner's) the kit's pad under the firmwares (column 3's bottom one), Out the bottom
+     * right one; its strip, its tracks; the screen shows both */
     tap_track(3), rest();
     CHECK(rfmv_t4_page(&M) == 1);
-    hit(27);
-    CHECK(M.fw.rt_kit);
+    dump("routing");
     L(-1);
-    CHECK(is_rgb(L(L_PAD0 + 27), 255, 60, 160) && !lit(L(L_STEP0 + 3)) && lit(L(L_STEP0 + 12)));
+    CHECK(lit(L(L_PAD0 + 2)) && !lit(L(L_PAD0 + 27)) && !lit(L(L_PAD0 + 7)));   /* (the kit's; its old place dark; Out) */
+    hit(27);
+    CHECK(!M.fw.rt_kit);                                /* (its old place: nothing) */
+    pad(26, 100), hit(2);                               /* (firmware 1 held + the kit's pad, Out's old place: nothing) */
+    CHECK(!M.fw.rt_kit && !M.seq.fx.mroute[0]);
+    L(-1);
+    CHECK(lit(L(L_PAD0 + 7)));                          /* (its targets lit: Out) */
+    hit(7);
+    CHECK(M.seq.fx.mroute[0] == RFM_MOVE_MROUTE_OUT);
+    pad(26, 0), rest();
+    M.kit.mix[RFM_MOVE_KIT_MIX_SEND1] = 40;
+    dump("routing_out");
+    M.kit.mix[RFM_MOVE_KIT_MIX_SEND1] = 0;
+    pad(26, 100), hit(7), pad(26, 0), rest();
+    CHECK(!M.seq.fx.mroute[0]);
+    hit(2);
+    CHECK(M.fw.rt_kit);
+    dump("routing_kit");
+    hit(7);
+    CHECK(M.fw.rt_kit && !M.seq.fx.mroute[0]);          /* (Out alone: nothing) */
+    L(-1);
+    CHECK(is_rgb(L(L_PAD0 + 2), 255, 60, 160) && !lit(L(L_STEP0 + 3)) && lit(L(L_STEP0 + 12)));
     clear(), knob(2, 30);                               /* (knob 3: Send 1) */
     CHECK((a = last(RFM_MOVE_ACT_MIX)) && a->slot == RFM_MOVE_KIT_SLOT && a->mix[2] == 30);
     tap_step(12);

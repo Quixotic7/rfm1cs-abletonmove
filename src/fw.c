@@ -1729,6 +1729,7 @@ static int mix_col(const rfm_move_t *m) { return rfmv_loop_cap(m) ? 5 : 4; }
 static int col_page(int col) { return col == 0 ? PG_MIDI : col == 2 ? PG_ROUTE : col == 4 ? PG_AUDIO : -1; }
 static int page_col(int pg) { return pg == PG_MIDI ? 0 : pg == PG_ROUTE ? 2 : 4; }
 static int slot_pad(int pg, int row) { return (3 - row) * 8 + page_col(pg); }   /* (the pad index) */
+static int kit_pad(void) { return slot_pad(PG_ROUTE, 3); }   /* (2026-11-29: under the firmwares) */
 static void set_pg(rfm_move_t *m, int p)
 {
     if (p != PG_MIX)
@@ -1736,8 +1737,11 @@ static void set_pg(rfm_move_t *m, int p)
     if (m->s.fx_page != p)
         m->s.fx_page = (uint8_t)p, rfmv_changed(m);
 }
-/* (stage 3b) the kit in FX setup: Routing's pad column 4, top row; the Mixer's knob 4 and pad column 4 */
+/* (stage 3b) the kit in FX setup: the Mixer's knob 4 and pad column 4 (KIT_COL); (2026-11-29, the owner's: "the kit
+ * should be positioned on Column 3 below the firmwares ... put out routing pad to the lower right") Routing's pad
+ * under the firmwares (column 3's bottom one: kit_pad, the MIDI routes' Out until then) and Out the bottom right one */
 #define KIT_COL 3
+#define OUT_PAD 7
 static const rgb_t KITRGB = { 255, 60, 160 };
 static int rkit(const rfm_move_t *m) { return m->fw.rt_kit && rfmv_kit_cap(m) && fx_page(m) == PG_ROUTE; }
 static uint16_t route_filt(const rfm_move_t *m)        /* Routing's tracks: the chosen slot's (3b: or the kit's) */
@@ -1884,14 +1888,15 @@ static void fx_input(rfm_move_t *m, const mr_event_t *ev)
             return;
         }
         m->pad_down[p] = 1;
-        if (pg == PG_ROUTE && col == 2) {               /* (0.6.6) a firmware's pad held + another firmware's (or the
-                                                         * Out pad under them): its MIDI routed there, or no longer */
-            const int src = i, held = src != row && m->pad_down[slot_pad(PG_ROUTE, src)];
-            if (held && row <= 3 && (row == 3 || row < nslots(m))) {
-                mroute_toggle(m, src, row == 3 ? 3 : row);
+        if (pg == PG_ROUTE && !rkit(m) && (col == 2 || p == OUT_PAD)) {   /* (0.6.6) a firmware's pad held + another
+                                                         * firmware's (or the Out pad, the bottom right one): its MIDI
+                                                         * routed there, or no longer; the kit's: nothing */
+            const int src = i, out = p == OUT_PAD, held = (out || src != row) && m->pad_down[slot_pad(PG_ROUTE, src)];
+            if (held && (out || row < nslots(m))) {
+                mroute_toggle(m, src, out ? 3 : row);
                 return;
             }
-            if (row == 3)
+            if (held)
                 return;
         }
         if (pg == PG_MIX) {                             /* the Mixer: the right 4 x 4 picks what knobs 1..3 set */
@@ -1900,7 +1905,7 @@ static void fx_input(rfm_move_t *m, const mr_event_t *ev)
                 f->mix_par = (uint8_t)MIXPAD[row][col - c0], pop_clear(m);
             return;
         }
-        if (col == KIT_COL && row == 0 && rfmv_kit_cap(m) && fx_page_ok(m, PG_ROUTE)) {   /* (stage 3b) the kit: its
+        if (p == kit_pad() && rfmv_kit_cap(m) && fx_page_ok(m, PG_ROUTE)) {   /* (stage 3b) the kit: its
                                                          * strip on knobs 1..5, its tracks on the steps */
             if (pg != PG_ROUTE)
                 f->fx_pages = 0;
@@ -2423,9 +2428,9 @@ static void fx_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t w[13])
         }
     }
     if (rfmv_kit_cap(m) && fx_page_ok(m, PG_ROUTE))    /* (stage 3b) the kit's pad (Routing's) */
-        c[L_PAD0 + slot_pad(PG_ROUTE, 0) + KIT_COL - page_col(PG_ROUTE)] = lit(KITRGB, rkit(m) ? 256 : A(0.42));
+        c[L_PAD0 + kit_pad()] = lit(KITRGB, rkit(m) ? 256 : A(0.42));
     if (pg == PG_ROUTE && !rkit(m)) {                   /* (0.6.6) the MIDI routes: the focused firmware's pad held,
-                                                         * its targets (and Out, the pad under them) lit in the routes'
+                                                         * its targets (and Out, the bottom right one) lit in the routes'
                                                          * colour; at rest Out only where it is on, faint */
         static const rgb_t MROUTE = { 20, 220, 255 };
         const int src = f->fx_focus, held = m->pad_down[slot_pad(PG_ROUTE, src)];
@@ -2434,9 +2439,9 @@ static void fx_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t w[13])
             for (i = 0; i < nslots(m); i++)
                 if (i != src)
                     c[L_PAD0 + slot_pad(PG_ROUTE, i)] = mr >> i & 1 ? MROUTE : lit(WHITE, A(0.12));
-            c[L_PAD0 + slot_pad(PG_ROUTE, 3)] = mr & RFM_MOVE_MROUTE_OUT ? MROUTE : lit(WHITE, A(0.12));
+            c[L_PAD0 + OUT_PAD] = mr & RFM_MOVE_MROUTE_OUT ? MROUTE : lit(WHITE, A(0.12));
         } else if (mr & RFM_MOVE_MROUTE_OUT)
-            c[L_PAD0 + slot_pad(PG_ROUTE, 3)] = lit(MROUTE, A(0.2));
+            c[L_PAD0 + OUT_PAD] = lit(MROUTE, A(0.2));
     }
     for (i = 0; i < 16; i++)
         c[L_STEP0 + i] = (pg == PG_MIDI || pg == PG_ROUTE) && !(rkit(m) && i < RFM_MOVE_KIT_TRACK0)
@@ -3067,8 +3072,9 @@ static void fx_screen(B *g, const rfm_move_t *m)
         return;
     }
     {                                                   /* the chain: MIDI FX, the firmwares, the audio FX */
-        static const int X[3] = { 2, 46, 90 }, Y[3] = { 12, 29, 46 };
-        const int BW = 34, BH = 15;
+        static const int X[3] = { 2, 46, 90 }, YS[2][4] = { { 12, 29, 46, 0 }, { 10, 24, 38, 52 } };
+        const int kit = rfmv_kit_cap(m) != 0, *const Y = YS[kit], BW = 34, BH = kit ? 12 : 15, TY = kit ? 3 : 4;
+                                                        /* (2026-11-29: with the kit a fourth row: the kit, Out) */
         const uint16_t filt = pg == PG_MIDI ? x->mfx[i].filt : route_filt(m);
         range_text(filt, t, sizeof t);
         cut(t, 8);
@@ -3092,11 +3098,11 @@ static void fx_screen(B *g, const rfm_move_t *m)
                 foc = (c == 0 ? pg == PG_MIDI : c == 1 ? pg == PG_ROUTE && !rkit(m) : pg == PG_AUDIO) && i == r;
                 tx = X[c] + ifloor_div(BW - tw(lab, 1), 2);
                 if (foc)
-                    fill(g, X[c], Y[r], BW, BH, 1), text(g, tx, Y[r] + 4, lab, 1, 0);
+                    fill(g, X[c], Y[r], BW, BH, 1), text(g, tx, Y[r] + TY, lab, 1, 0);
                 else if (empty)
-                    drect(g, X[c], Y[r], BW, BH), text(g, tx, Y[r] + 4, lab, 1, 1);
+                    drect(g, X[c], Y[r], BW, BH), text(g, tx, Y[r] + TY, lab, 1, 1);
                 else
-                    rect(g, X[c], Y[r], BW, BH), text(g, tx, Y[r] + 4, lab, 1, 1);
+                    rect(g, X[c], Y[r], BW, BH), text(g, tx, Y[r] + TY, lab, 1, 1);
                 if (c == 1 && x->mroute[r]) {           /* (0.6.6) its MIDI routed on: a notch in the top-right
                                                          * corner (Out too: one in the bottom-right) */
                     fill(g, X[c] + BW - 4, Y[r] + 1, 3, 2, !foc);
@@ -3104,18 +3110,47 @@ static void fx_screen(B *g, const rfm_move_t *m)
                         fill(g, X[c] + BW - 4, Y[r] + BH - 3, 3, 2, !foc);
                 }
             }
-        fill(g, 19, 27, 1, 2, 1), fill(g, 19, 44, 1, 2, 1);
-        hline(g, 36, 53, 6, 0), fill(g, 41, 19, 1, 35, 1);
-        hline(g, 41, 19, 5, 0), hline(g, 41, 36, 5, 0), hline(g, 41, 53, 5, 0);
+        if (!kit) {
+            fill(g, 19, 27, 1, 2, 1), fill(g, 19, 44, 1, 2, 1);
+            hline(g, 36, 53, 6, 0), fill(g, 41, 19, 1, 35, 1);
+            hline(g, 41, 19, 5, 0), hline(g, 41, 36, 5, 0), hline(g, 41, 53, 5, 0);
+        } else {                                        /* (the MIDI FX reach the firmwares, not the kit) */
+            const int out = pg == PG_ROUTE && !rkit(m) && (x->mroute[i] & RFM_MOVE_MROUTE_OUT);
+            fill(g, 19, 22, 1, 2, 1), fill(g, 19, 36, 1, 2, 1);
+            hline(g, 36, 44, 6, 0), fill(g, 41, 16, 1, 29, 1);
+            hline(g, 41, 16, 5, 0), hline(g, 41, 30, 5, 0), hline(g, 41, 44, 5, 0);
+            if (rkit(m))
+                fill(g, X[1], Y[3], BW, BH, 1);
+            else
+                rect(g, X[1], Y[3], BW, BH);
+            text(g, X[1] + ifloor_div(BW - tw("Kit", 1), 2), Y[3] + TY, "Kit", 1, !rkit(m));
+            if (out)                                    /* (Out: solid when the chosen firmware's MIDI goes there) */
+                rect(g, X[2], Y[3], BW, BH);
+            else
+                drect(g, X[2], Y[3], BW, BH);
+            text(g, X[2] + ifloor_div(BW - tw("Out", 1), 2), Y[3] + TY, "Out", 1, 1);
+            for (r = 0; r < 3; r++) {                   /* (each firmware whose MIDI goes there: a dotted line) */
+                const int y0 = Y[r] + BH - 3, y1 = Y[3] + 6;
+                if (!slot_loaded(m, r) || !(x->mroute[r] & RFM_MOVE_MROUTE_OUT))
+                    continue;
+                for (c = y0; c <= y1; c += 2)           /* (along its long side: evenly spaced) */
+                    px(g, 80 + (c - y0) * 9 / (y1 - y0), c, 1);
+            }
+            for (c = 0, r = 0; c < 3; c++)              /* (the kit's sends) */
+                if (rfm_move_kit_mix(m, RFM_MOVE_KIT_MIX_SEND1 + c) > 0)
+                    r = 1, line(g, 80, Y[3] + 5, 89, Y[c] + 6);
+            if (!r)
+                hline(g, 80, Y[3] + 5, 4, 1);
+        }
         for (r = 0; r < 3; r++) {
             int any = 0;
             if (!slot_loaded(m, r))
                 continue;
             for (c = 0; c < 3; c++)
                 if (x->send[r][c] > 0)
-                    any = 1, line(g, 80, Y[r] + 7, 89, Y[c] + 7);
+                    any = 1, line(g, 80, Y[r] + (kit ? 6 : 7), 89, Y[c] + (kit ? 6 : 7));
             if (!any)
-                hline(g, 80, Y[r] + 7, 4, 1);
+                hline(g, 80, Y[r] + (kit ? 6 : 7), 4, 1);
         }
     }
 }

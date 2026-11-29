@@ -853,29 +853,29 @@ static void test_mroute(void)
     press(m, MR_CC_MENU), tap_track(m, 3), rest_pop(m), clear();   /* FX setup, the Routing page (0.8.0: Session opens
                                                          * the Mixer, Track 4's tap flips to Routing) */
     CHECK(m->fw.fx && m->s.fx_page == 1 && m->fw.fx_focus == 0);
-    /* at rest: the Out pad dark */
-    CHECK(led_of(m, 0, MR_NOTE_PAD0 + fxpad(1, 3), c) && !c[0] && !c[1] && !c[2]);
+    /* at rest: the Out pad (2026-11-29: the bottom right one) dark */
+    CHECK(led_of(m, 0, MR_NOTE_PAD0 + 7, c) && !c[0] && !c[1] && !c[2]);
     /* slot 1 held: slot 2 tapped, slot 3, Out: each on (the act: every slot's mask); the focus stays */
     pad(m, fxpad(1, 0), 100);
-    CHECK(led_of(m, 0, MR_NOTE_PAD0 + fxpad(1, 3), c) && c[0] < 60 && c[0] == c[1]);   /* (held: Out shown, off) */
+    CHECK(led_of(m, 0, MR_NOTE_PAD0 + 7, c) && c[0] < 60 && c[0] == c[1]);   /* (held: Out shown, off) */
     tap_pad(m, fxpad(1, 1));
     CHECK(m->seq.fx.mroute[0] == 2 && m->fw.fx_focus == 0 && m->fw.pop == FP_MROUTE && m->fw.pop_b == (1 | 1 << 4));
     CHECK((a = last(RFM_MOVE_ACT_ROUTE)) && a->a.mroute[0] == 2 && a->a.mroute[1] == 0 && a->a.filt[0] == m->seq.fx.ffilt[0]);
     screen(m), write_pbm("mroute_on");
-    tap_pad(m, fxpad(1, 2)), tap_pad(m, fxpad(1, 3));
+    tap_pad(m, fxpad(1, 2)), tap_pad(m, 7);
     CHECK(m->seq.fx.mroute[0] == (2 | 4 | RFM_MOVE_MROUTE_OUT) && rfm_move_midi_route(m, 0) == 14 && m->seq.dirty);
-    CHECK(led_of(m, 0, MR_NOTE_PAD0 + fxpad(1, 3), c) && c[0] == 20 && c[1] == 220 && c[2] == 255);
+    CHECK(led_of(m, 0, MR_NOTE_PAD0 + 7, c) && c[0] == 20 && c[1] == 220 && c[2] == 255);
     CHECK(led_of(m, 0, MR_NOTE_PAD0 + fxpad(1, 1), c) && c[0] == 20 && c[1] == 220 && c[2] == 255);
     tap_pad(m, fxpad(1, 2));                            /* (again: off) */
     CHECK(m->seq.fx.mroute[0] == (2 | RFM_MOVE_MROUTE_OUT) && (m->fw.pop_b >> 4 & 1) == 0);
     pad(m, fxpad(1, 0), 0), rest_pop(m);
     screen(m), write_pbm("mroute_rest");                /* (the routes' notches; Out faint) */
-    CHECK(led_of(m, 0, MR_NOTE_PAD0 + fxpad(1, 3), c) && c[1] > 20 && c[1] < 120);
+    CHECK(led_of(m, 0, MR_NOTE_PAD0 + 7, c) && c[1] > 20 && c[1] < 120);
     /* a plain tap on slot 2: selected, no route changed; the Out pad alone: nothing */
     clear();
     tap_pad(m, fxpad(1, 1));
     CHECK(m->fw.fx_focus == 1 && m->seq.fx.mroute[1] == 0 && m->seq.fx.mroute[0] == 10 && !count(RFM_MOVE_ACT_ROUTE));
-    tap_pad(m, fxpad(1, 3));
+    tap_pad(m, 7);
     CHECK(m->seq.fx.mroute[1] == 0 && !count(RFM_MOVE_ACT_ROUTE));
     /* a cycle refused: slot 2 held + slot 1 (1 -> 2 already): "Loop", nothing changed, no act */
     pad(m, fxpad(1, 1), 100), tap_pad(m, fxpad(1, 0));
