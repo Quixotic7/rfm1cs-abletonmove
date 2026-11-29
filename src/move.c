@@ -2318,6 +2318,18 @@ static void input(rfm_move_t *m, const mr_event_t *ev, uint32_t now_ms)
         m->shift_down = (uint8_t)(ev->value != 0);      /* (0.9.0: Shift + step in the Mixer and Routing) */
     if (m->seq.projects && !view_takes(m, ev)) {                              /* the projects view: a mode of its own (a slot's browser, the
                                                          * projects, FX setup's Mixer and Routing) */
+        if (m->fw.fx && ev->type == MR_EV_BUTTON && ev->index == MR_CC_PLAY) {
+            if (!ev->value || m->fw.fx_del || m->back_down)   /* (2026-11-29, the owner's: "pressing Play inside of
+                                                         * Mixer or routing does not work") the transport, as in a
+                                                         * note layout (Delete, Back held: nothing) */
+                return;
+            m->seq.ncap = 0;
+            if (m->shift_down)
+                rfmv_seq_restart(m);
+            else
+                play_toggle(m);
+            return;
+        }
         rfmv_view_input(m, ev, now_ms);
         return;
     }

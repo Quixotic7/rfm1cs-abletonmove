@@ -884,6 +884,41 @@ static void t_meters(void)
     CHECK(M.fw.mix_par == RFM_MOVE_MIXP_PAN);
 }
 
+/* ---- 8b2. (2026-11-29, the owner's: "pressing Play inside of Mixer or routing does not work") */
+static void t_fxplay(void)
+{
+    uint8_t w[RFM_MOVE_NLEDS][3];
+    int pg;
+    uint32_t tl;
+    fresh_caps(LCAPS);
+    for (pg = 0; pg < 2; pg++) {
+        hold_track(3), hit(24 + pg), track(3, 0), rest();   /* (the Mixer, then Routing) */
+        CHECK(M.seq.projects && M.fw.fx && rfmv_t4_page(&M) == pg && !M.seq.playing);
+        leds(w);
+        CHECK(lit(w[L_PLAY]) && w[L_PLAY][0] == w[L_PLAY][1]);   /* (stopped: dim white) */
+        clear();
+        button(MR_CC_PLAY, 1), button(MR_CC_PLAY, 0), adv_ms(100);
+        CHECK(M.seq.playing && M.seq.projects && M.fw.fx && rfmv_t4_page(&M) == pg);
+        leds(w);
+        CHECK(is_rgb(w[L_PLAY], RFMV_GREEN.r, RFMV_GREEN.g, RFMV_GREEN.b));
+        adv_ms(700);
+        tl = (uint32_t)M.seq.T;
+        button(MR_CC_SHIFT, 1), button(MR_CC_PLAY, 1), button(MR_CC_PLAY, 0), button(MR_CC_SHIFT, 0);
+        CHECK(M.seq.start_pending);                     /* (Shift + Play: from the start at the next block) */
+        adv_ms(50);
+        CHECKF(M.seq.playing && tl > 100 && (uint32_t)M.seq.T < tl, "restart: %u -> %u", tl, (unsigned)M.seq.T);
+        button(MR_CC_DELETE, 1), button(MR_CC_PLAY, 1), button(MR_CC_PLAY, 0), button(MR_CC_DELETE, 0);
+        CHECK(M.seq.playing);                           /* (Delete held: nothing) */
+        button(MR_CC_BACK, 1), button(MR_CC_PLAY, 1), button(MR_CC_PLAY, 0);
+        CHECK(M.seq.playing && M.seq.projects);         /* (Back held: nothing) */
+        button(MR_CC_BACK, 0);
+        CHECK(M.seq.projects && M.fw.fx && rfmv_t4_page(&M) == pg);
+        button(MR_CC_PLAY, 1), button(MR_CC_PLAY, 0);
+        CHECK(!M.seq.playing && !M.seq.start_pending && !count(RFM_MOVE_ACT_BTN));   /* (never the firmware's PLAY) */
+        rest();
+    }
+}
+
 /* ---- 8c. (2026-11-29, the owner's: "I don't like how on many of the looper parameters the value of the parameter
  * changes font size as you change the value") every value of every knob: its first word at 3x, whole on the screen */
 static int one_size(int page, int k)
@@ -1973,6 +2008,7 @@ int main(void)
     t_tab();
     t_project();
     t_meters();
+    t_fxplay();
     t_valsize();
     t_feedback();
     t_round2();

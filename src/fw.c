@@ -2463,7 +2463,8 @@ void rfmv_fw_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t w[13])
     rfmv_track_leds(m, c);
     if (f->fx) {
         fx_leds(m, c, w);
-        return;
+        c[L_PLAY] = m->seq.playing ? RFMV_GREEN : m->seq.start_pending ? lit(RFMV_GREEN, blink(m)) : lit(WHITE, 40);
+        return;                                         /* (2026-11-29: Play works here) */
     }
     if (f->states) {                                    /* the firmware's states, as Move's Set Overview */
         const rgb_t col = PAL[color(m, f->slot_fw[t])];

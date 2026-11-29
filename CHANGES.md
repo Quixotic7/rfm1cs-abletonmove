@@ -5,6 +5,10 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+- **Play in the Mixer and Routing (2026-11-29, the owner's: "pressing Play inside of Mixer or routing does not
+  work").** Play starts and stops the transport there as in a note layout (an armed loop's Count-in too), Shift + Play
+  restarts every clip, and Play's light shows it. With Delete or Back held: nothing. Tested in move_looper (t_fxplay).
+
 ### The FM-1 layout: the lower octave at the bottom (2026-11-29, asked for)
 
 - The FM-1 layout's pads now play F3..F4 on the bottom two rows and F#4..G5 on the top two, each octave's white keys
