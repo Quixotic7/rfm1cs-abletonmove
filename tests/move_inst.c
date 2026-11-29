@@ -890,7 +890,20 @@ static void t_lock_play(void)
     play(), run_ticks(6);
     M.seq.tr[0].queued = -1, M.seq.launch_q = RFM_MOVE_LQ_INSTANT, run_ticks(1);
     CHECK(at_end(P_FM) == -1 && M.seq.tr[0].active < 0);
-    rfmv_seq_stop(&M), M.seq.tr[0].active = 0, M.seq.launch_q = 0;
+    rfmv_seq_stop(&M);
+    /* clip to clip: gone as the new one starts, not only at its first note (late here, and its own lock with it) */
+    CHECK(rfmv_seq_note_put(&M, SEQ_CLIP(0, 1), 0, 72, 100, 12, 11) == 0);
+    rfmv_seq_lock_set(&M, SEQ_CLIP(0, 1), 0, LK(P_FM), 33);
+    M.seq.tr[0].active = 0;
+    play(), run_ticks(6);
+    CHECK(at_end(P_FM) == 11);
+    M.seq.tr[0].queued = 1, run_ticks(1);
+    CHECKF(M.seq.tr[0].active == 1 && at_end(P_FM) == -1, "%d", at_end(P_FM));
+    run_ticks(14);
+    CHECK(at_end(P_FM) == 33 && last_op(RFM_MOVE_INST_LOCK)->value == 33);
+    rfmv_seq_stop(&M);
+    CHECK(at_end(P_FM) == -1);
+    M.seq.tr[0].active = 0, M.seq.launch_q = 0;
     {
         static const int AWAY[3] = { 0, 0x00F0, 0x0F00 }, BACK[3] = { 0x000F, 0x00F0, 0x0F00 };
         play(), run_ticks(6);
@@ -1075,6 +1088,12 @@ static void t_refused(void)
     slots("felucca", "", ""), adv_ms(50);               /* until the user puts something there */
     rfmv_pfw_saved_ids(&M, ids);
     CHECK(!strcmp(ids[0], "felucca"));
+    /* one loaded by hand, which the project did not hold when it was opened: kept the same way */
+    plaits(1), adv_ms(50);
+    CHECK(!M.pfw_want[1][0]);
+    rfm_move_inst_refused(&M, 1, "Too busy"), slots("felucca", "", ""), adv_ms(50);
+    rfmv_pfw_saved_ids(&M, ids);
+    CHECKF(!strcmp(ids[1], "sw-plaits") && !M.fw.slot_id[1][0], "'%s'", ids[1]);
     rfm_move_inst_refused(&M, 0, "Too busy");           /* (a firmware: nothing) */
     CHECK(!strcmp(M.fw.slot_id[0], "felucca"));
     free(b);
