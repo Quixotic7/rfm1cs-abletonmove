@@ -5,6 +5,19 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+### The loop keys say what they do, and recording stays on the screen (2026-11-29, the owner's)
+
+- "We need some more feedback ... about what each key is doing, and when we are recording ... it's also not very
+  obvious if you're overdubbing verses just playing" (their pick: AbletonMove/loopkeys-design-r1, A). A **panel** (rows
+  0-30) shows while a loop key is held and for 2 s after: the lane, its state with its own shape (EMPTY, WAIT, REC, DUB,
+  NEXT, PLAY, STOP), its bar, and what a tap of each key does now; a held key's box fills. It also comes up when a take
+  ends and its loop starts (PLAY). It replaces the icon overlay and the held key's icon strip.
+- "When recording, it stays on screen but only takes up a small amount of space at top": while a lane waits, records or
+  overdubs, a **strip** (rows 0-9) stays over any view (two lanes side by side), except on the Looper view's recording
+  screen. It steps aside while a knob or the volume knob is in use, so their popups stay whole.
+- The steps: an overdubbing lane is red with its colour's playhead moving through it (was one key blinking white).
+- Tested in move_looper (t_feedback, in the Kit view and the FM-1 layout).
+
 ### The Mixer's meters, and looper values in one size (2026-11-29, the owner's)
 
 - "The Mixer page no longer shows nice mix meters for each track": a fifth strip had squeezed the strips to 25 px and

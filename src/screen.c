@@ -1533,7 +1533,8 @@ int rfm_move_screen_timed(const rfm_move_t *m)
 }
 
 static void screen_body(rfm_move_t *m, const uint16_t *rgb565, uint8_t out[MR_SCREEN_BYTES]);
-/* (looper round 2, item 9) the step looper's card (the whole screen) or overlay (rows 0..10) over whatever shows */
+/* (looper round 2, item 9; 2026-11-29) the loop keys' card or level (the whole screen), their panel or the recording
+ * strip (its top rows) over whatever shows: the rows it takes */
 void rfm_move_screen(rfm_move_t *m, const uint16_t *rgb565, uint8_t out[MR_SCREEN_BYTES])
 {
     mr_canvas_t cv;
@@ -1541,16 +1542,13 @@ void rfm_move_screen(rfm_move_t *m, const uint16_t *rgb565, uint8_t out[MR_SCREE
     const int ov = m->pw_ask ? 0 : rfmv_loop_to_screen(m, &cv);
     if (ov) {
         static uint8_t o2[MR_SCREEN_BYTES];
-        const int full = m->loop.card_ms && rfmv_now_ms(m) - m->loop.card_ms < 1500;
-        int x;
+        int x, p;
         mr_gfx_pack(&cv, o2);
-        if (full || m->loop.to_lvl)
-            memcpy(out, o2, MR_SCREEN_BYTES);
-        else if (ov == 2)                               /* (a loop key held: rows 0..15, hf_steplooper_13: none cut) */
-            memcpy(out, o2, 256);
-        else
+        for (p = 0; p * 8 < ov; p++) {                  /* (exactly its rows, none cut) */
+            const unsigned k = ov - p * 8 >= 8 ? 0xFFu : (1u << (ov - p * 8)) - 1u;
             for (x = 0; x < 128; x++)
-                out[x] = o2[x], out[128 + x] = (uint8_t)((out[128 + x] & ~7u) | (o2[128 + x] & 7u));
+                out[p * 128 + x] = (uint8_t)((out[p * 128 + x] & ~k) | (o2[p * 128 + x] & k));
+        }
     }
 }
 static void screen_body(rfm_move_t *m, const uint16_t *rgb565, uint8_t out[MR_SCREEN_BYTES])

@@ -1684,7 +1684,7 @@ static void t_b2_steploop(void)
           M.loop.to_ev[0][0] == 3 && M.loop.to_ev[0][1] == TI_LOOP && M.loop.to_ev[1][0] == 1 && M.loop.to_ev[1][1] == TI_REC);
     screen();
     dump("b2_twolanes");
-    CHECK(lit_n(1, 0, 10, 10) > 50 && lit_n(31, 0, 40, 10) > 50);   /* (two lane boxes) */
+    CHECK(lit_n(1, 0, 15, 16) > 120 && lit_n(0, 18, 128, 29) > 100);   /* (the new one's panel; both on the strip: t_feedback) */
     st_reset(), ST.rec[0].slot = 19, ST.rec[0].state = RFM_MOVE_LOOP_RS_RECORDING, ST.rec[0].bar = 2;
     ST.rec[1].slot = 1, ST.rec[1].state = RFM_MOVE_LOOP_RS_ARMED, st_send();
     leds(w);                                            /* (lane 3 ending: its keys its colour or dim red, not the
@@ -1825,6 +1825,143 @@ static void t_help(void)
     HCTX("projects");
 }
 
+/* ---- (2026-11-29, the owner's: AbletonMove/loopkeys-design-r1 A, "when recording, it stays on screen but only takes
+ * up a small amount of space at top") outside the Looper view: the panel while a key is held and 2 s after, then the
+ * strip while a lane waits, records or overdubs; nothing left when it only plays */
+static int same_below(int y0)                           /* the view under it, untouched from row y0 down */
+{
+    static uint8_t UNDER[sizeof SCR], over[sizeof SCR];
+    const uint32_t ms = M.loop.to_ms;
+    const uint16_t kn = M.loop.kn_dn, dn = M.loop.to_down;
+    int x, y;
+    memcpy(over, SCR, sizeof SCR);
+    M.loop.to_ms = 0, M.loop.kn_dn = 1, M.loop.to_down = 0;
+    screen();
+    memcpy(UNDER, SCR, sizeof SCR), memcpy(SCR, over, sizeof SCR);
+    M.loop.to_ms = ms, M.loop.kn_dn = kn, M.loop.to_down = dn;
+    for (y = y0; y < 64; y++)
+        for (x = 0; x < 128; x++)
+            if (px(x, y) != (UNDER[(y >> 3) * 128 + x] >> (y & 7) & 1))
+                return 0;
+    return 1;
+}
+static void t_feedback(void)
+{
+    uint8_t w[RFM_MOVE_NLEDS][3];
+    int k, v;
+    for (v = 0; v < 2; v++) {                           /* (a sequencer view, the FM-1 layout) */
+        fresh_caps(LCAPS);
+        if (!v)
+            hold_track(3), hit(26), track(3, 0), rest();   /* (the Kit view) */
+        CHECK(!rfm_move_loop_shown(&M));
+        rfmv_loop_to_set(&M, 1);
+        rest(), adv_ms(3000), st_reset(), st_send();
+        step(0, 1), adv_ms(50);                         /* (held, empty: what key 1 will do) */
+        screen();
+        if (!v)
+            dump("fb_empty");
+        CHECK(lit_n(0, 18, 31, 29) > 200 && !same_below(0) && same_below(31));
+        step(0, 0);                                     /* (released: it waits for the bar) */
+        M.seq.playing = 1, M.seq.start_pending = 0;
+        ST.rec[0].slot = 0, ST.rec[0].state = RFM_MOVE_LOOP_RS_ARMED, ST.beat = 1, st_send();
+        adv_ms(100);
+        screen();
+        if (!v)
+            dump("fb_wait");
+        CHECK(same_below(31) && lit_n(0, 30, 128, 31) == 128 && lit_n(0, 16, 128, 17) == 64);   /* (half way to the bar) */
+        adv_ms(2100);                                   /* (2 s later: the strip) */
+        screen();
+        if (!v)
+            dump("fb_wait_strip");
+        CHECK(same_below(10) && !same_below(0));
+        ST.rec[0].state = RFM_MOVE_LOOP_RS_RECORDING, ST.rec[0].bar = 2, ST.rec[0].bars = 4, ST.npk = 16, st_send();
+        for (k = 0; k < 6; k++) {                       /* (as long as it records: a solid band, its place) */
+            adv_ms(1500);
+            screen();
+            CHECK(same_below(10) && lit_n(0, 0, 128, 9) > 700 && lit_n(0, 9, 128, 10) == 48 && rfmv_loop_to_timed(&M));
+        }
+        if (!v)
+            dump("fb_rec_strip");
+        touch(2, 1), adv_ms(1500);                      /* (a knob touched: its popup whole, then the strip again) */
+        screen();
+        CHECK(lit_n(0, 0, 128, 9) < 700);
+        touch(2, 0), adv_ms(3000);
+        screen();
+        CHECK(same_below(10) && lit_n(0, 0, 128, 9) > 700);
+        step(0, 1), adv_ms(50);
+        screen();                                       /* (key 1 held while it records: the panel) */
+        if (!v)
+            dump("fb_rec");
+        CHECK(lit_n(0, 0, 128, 16) > 1000 && same_below(31));
+        step(0, 0), adv_ms(2100);                       /* (it ends at the bar: still REC) */
+        screen();
+        CHECK(same_below(10) && lit_n(0, 0, 128, 9) > 700);
+        st_send(), adv_ms(20);                          /* (the host's status goes on) */
+        loop_in(0, 4);
+        st_reset(), ST.lane[0].play = 0, ST.lane[0].pos = 30000, st_send();
+        adv_ms(20);                                     /* (the loop begins: PLAY and its keys come up by themselves) */
+        screen();
+        if (!v)
+            dump("fb_play");
+        CHECK(!same_below(0) && same_below(31) && lit_n(0, 0, 128, 16) < 900);
+        adv_ms(2100);
+        screen();
+        CHECK(same_below(0));                           /* (only playing: gone) */
+        leds(w);
+        for (k = 0; k < 4; k++)
+            CHECK(!w[L_STEP0 + k][0]);                  /* (no red) */
+        tap_step(0), adv_ms(100);                       /* (overdub) */
+        CHECK(M.loop.to_dub[0] == 1);
+        screen();
+        if (!v)
+            dump("fb_dub");
+        CHECK(lit_n(0, 0, 128, 16) > 1000 && same_below(31));
+        for (k = 0; k < 4; k++) {
+            adv_ms(1500);
+            if (k)
+                screen();
+            CHECK(!k || (same_below(10) && lit_n(0, 0, 128, 9) > 700));
+        }
+        if (!v)
+            dump("fb_dub_strip");
+        leds(w);                                        /* (red, the lane's blue playhead through it, never white) */
+        CHECK(is_rgb(w[L_STEP0 + 1], 0, 114, 178));
+        for (k = 0; k < 4; k++)
+            CHECK(k == 1 || (w[L_STEP0 + k][0] > 80 && !w[L_STEP0 + k][1] && !w[L_STEP0 + k][2]));
+        ST.rec[0].slot = 8, ST.rec[0].state = RFM_MOVE_LOOP_RS_RECORDING, ST.rec[0].bar = 1, st_send();
+        adv_ms(3000);
+        screen();                                       /* (lane 2 records while lane 1 overdubs: both, side by side) */
+        if (!v)
+            dump("fb_two");
+        CHECK(same_below(10) && lit_n(0, 0, 63, 9) > 300 && lit_n(65, 0, 128, 9) > 300 && !lit_n(63, 0, 65, 9));
+        ST.rec[0].slot = -1, ST.rec[0].state = 0, st_send();
+        adv_ms(3000);
+        step(0, 1), adv_ms(20), step(0, 0), adv_ms(2100);   /* (overdub off: gone) */
+        screen();
+        CHECK(!M.loop.to_dub[0] && same_below(0));
+        tap_step(3), adv_ms(50);                        /* (Next: the slot it picked, key 1's Rec filled) */
+        screen();
+        if (!v)
+            dump("fb_next");
+        CHECK(lit_n(0, 18, 31, 29) > 200 && same_below(31));
+        adv_ms(2100);
+        screen();
+        CHECK(same_below(0));
+    }
+    /* turned off while it records: the strip stays (no keys: no panel) */
+    rfmv_loop_to_set(&M, 0);
+    st_reset(), ST.rec[0].slot = 1, ST.rec[0].state = RFM_MOVE_LOOP_RS_RECORDING, ST.rec[0].bar = 1, st_send();
+    adv_ms(3000);
+    screen();
+    CHECK(same_below(10) && lit_n(0, 0, 128, 9) > 700 && rfmv_loop_to_timed(&M));
+    /* the Looper view has its own recording screen: no strip on it */
+    hold_track(3), hit(27), track(3, 0), rest(), adv_ms(3000);
+    CHECK(rfm_move_loop_shown(&M));
+    screen();
+    dump("fb_looper");
+    CHECK(lit_n(0, 0, 128, 9) < 500);
+}
+
 int main(void)
 {
     t_cap();
@@ -1837,6 +1974,7 @@ int main(void)
     t_project();
     t_meters();
     t_valsize();
+    t_feedback();
     t_round2();
     t_steploop();
     t_b2_colours();

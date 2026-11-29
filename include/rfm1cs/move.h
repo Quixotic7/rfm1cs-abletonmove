@@ -1920,7 +1920,11 @@ typedef struct {                                        /* (RAM, looper.c) */
     uint8_t to_dub[RFM_MOVE_LOOP_LANES];                /* a lane's overdub on: its slot + 1 */
     uint8_t to_target[RFM_MOVE_LOOP_LANES];             /* Next: the lane's slot ready to record (scene + 1) */
     uint16_t to_down;                                   /* the steps the takeover took */
-    uint32_t to_ms;                                     /* its overlay: since this */
+    uint32_t to_ms;                                     /* its panel: since this */
+    uint32_t pan_rms[RFM_MOVE_LOOP_LANES];              /* (2026-11-29) a lane last seen recording: its loop's first
+                                                         * pass brings the panel up */
+    uint32_t kn_ms;                                     /* .. a knob last touched or turned: the strip steps aside */
+    uint16_t kn_dn;                                     /* .. the knobs touched now */
     char to_msg[20];
     uint32_t card_ms;                                   /* the takeover's full-screen card since this */
     uint32_t dubq;                                      /* an overdub's answer on its way: the slot's bit (its

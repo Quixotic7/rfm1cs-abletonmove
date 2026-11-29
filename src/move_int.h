@@ -553,6 +553,7 @@ void rfmv_loop_drop_live(rfm_move_t *m);                /* (hf_looper_10) before
 void rfmv_loop_loaded_project(rfm_move_t *m);           /* .. loaded or made: the host told */
 int rfmv_loop_base_words(const rfm_move_t *m, char *o, int cap);   /* (speech) */
 int rfmv_loop_help_ctx(const rfm_move_t *m, char *o, int cap);   /* (rfm_move_help_ctx) */
+void rfmv_loop_kn(rfm_move_t *m, const mr_event_t *ev);   /* (2026-11-29) the recording strip: a knob in use */
 int rfmv_loop_pop_words(const rfm_move_t *m, char *o, int cap, uint16_t *subj, uint32_t *stamp);
 void rfmv_loop_mix_turn(rfm_move_t *m, int par, int d); /* (fw.c) the Mixer's Loops strip: a value (RFM_MOVE_MIXP_*) */
 /* (sampler.c) the sampler's Loops tab: its screen under the tabs line, the jog's turn (1 taken; d past the first slot:

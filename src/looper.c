@@ -319,6 +319,9 @@ static int rec_any(const rfm_move_t *m)                 /* the slot recording or
     return -1;
 }
 int rfmv_loop_recording(const rfm_move_t *m) { return rfmv_loop_cap(m) && rec_any(m) >= 0; }
+static void to_say(rfm_move_t *m, int l, const char *what);
+static void to_ic(rfm_move_t *m, int l, int ic_, int kept);
+static int lane_next(const rfm_move_t *m, int l);
 int rfm_move_loop_status(rfm_move_t *m, const rfm_move_loop_status_t *st)
 {
     rfm_move_loop_t *t = LP(m);
@@ -349,6 +352,20 @@ int rfm_move_loop_status(rfm_move_t *m, const rfm_move_loop_status_t *st)
             if (listed && t->rs[s] == RFM_MOVE_LOOP_RS_ARMED && (st->rec[0].slot == s ? st->rec[0].state : st->rec[1].state) ==
                                                                     RFM_MOVE_LOOP_RS_RECORDING)
                 t->rs[s] = RFM_MOVE_LOOP_RS_RECORDING;
+        }
+    }
+    for (l = 0; l < LANES; l++) {                       /* (2026-11-29) a take has ended and its loop plays: PLAY */
+        int i, rec = 0;
+        for (i = 0; i < 2; i++)
+            rec |= st->rec[i].state >= RFM_MOVE_LOOP_RS_RECORDING && st->rec[i].slot >= 0 && st->rec[i].slot / SCENES == l;
+        if (rec)
+            t->pan_rms[l] = now(m) ? now(m) : 1;
+        else if (t->pan_rms[l] && now(m) - t->pan_rms[l] > 600u)
+            t->pan_rms[l] = 0;
+        else if (t->pan_rms[l] && st->lane[l].play >= 0 && running(m) && lane_next(m, l) != STOP) {
+            t->pan_rms[l] = 0;
+            if (rfmv_loop_to_steps(m) && !t->to_down)
+                to_say(m, l, "Play"), to_ic(m, l, TI_PLAY, 0);
         }
     }
     return changed && (rfmv_loop_shown(m) || (rfmv_smp_shown(m) && m->smp.tab == RFM_MOVE_SMP_TAB_LOOPS));
@@ -2822,7 +2839,7 @@ int rfmv_loop_tab_timed(const rfm_move_t *m)
  * recording: the bars as red keys, the one now blinking; overdub: the key now blinking fast; waiting: blinking; a loop
  * stopped: dim; empty: off. */
 #define TO_CARD_MS 1500
-#define TO_OVL_MS 1200
+#define TO_OVL_MS 2000
 /* (hf_steplooper_8) it steps aside, the steps back where they were, while another layer needs them: the kit slicing
  * (its steps Tap's), States (step 14 New), the sampler's Trim; it takes them back after */
 int rfmv_loop_to_steps(const rfm_move_t *m)
@@ -3367,9 +3384,9 @@ void rfmv_loop_to_leds(const rfm_move_t *m, rgb_t c[L_WHITE0])
         } else if (pl >= 0 && running(m)) {             /* playing: a key a quarter of its loop, the one now bright */
             const int at = t->st_ok ? t->st.lane[l].pos * 4 / 65536 : 0;
             const int wait = nx >= 0 && nx != pl;
-            for (k = 0; k < 4; k++)
-                v[k] = sc(lc, 50);
-            v[at & 3] = t->to_dub[l] ? (blink(m, 160) ? RFMV_WHITE : lc) : wait ? (blink(m, 400) ? lc : sc(lc, 60)) : lc;
+            for (k = 0; k < 4; k++)                     /* (2026-11-29: an overdub: red, the playhead through it) */
+                v[k] = t->to_dub[l] ? sc(RFMV_RED, 115) : sc(lc, 50);
+            v[at & 3] = wait && !t->to_dub[l] ? (blink(m, 400) ? lc : sc(lc, 60)) : lc;
         } else if (nx >= 0 && nx != STOP) {             /* waiting to start */
             for (k = 0; k < 4; k++)
                 v[k] = blink(m, 400) ? lc : sc(lc, 30);
@@ -3401,8 +3418,269 @@ void rfmv_loop_to_leds(const rfm_move_t *m, rgb_t c[L_WHITE0])
                 c[L_STEP0 + 4 * l + k] = RFMV_RED;
     }
 }
-/* its card on toggle (the keys' jobs in four boxes), then while a group key is held its lane's keys, a change's
- * overlay (a box on top) */
+/* ---- (2026-11-29, the owner's: "we need some more feedback ... about what each key is doing, and when we are
+ * recording ... maybe the popup should stay on when recording. And it's also not very obvious if you're overdubbing
+ * verses just playing", their pick: AbletonMove/loopkeys-design-r1 A, "when recording, it stays on screen but only
+ * takes up a small amount of space at top") a lane's state, in one place: the panel (rows 0..30: the state, then what a
+ * tap of each key does now) while a key is held and 2 s after, then, while a lane waits, records or overdubs, the
+ * strip (rows 0..9) over any view. A solid band with a disc: recording; two discs: overdubbing */
+enum { LS_EMPTY, LS_WAIT, LS_REC, LS_DUB, LS_NEXT, LS_PLAY, LS_STOPPING, LS_STOP };
+static const char *const LS_W[] = { "EMPTY", "WAIT", "REC", "DUB", "NEXT", "PLAY", "STOP", "STOP" };
+#define PANEL_H 31
+#define STRIP_H 10
+static int lane_st(const rfm_move_t *m, int l, int next)   /* (next: Next's pick is a state; the strip's not) */
+{
+    const int s = to_slot(m, l), rs = s >= 0 ? rec_state(m, s) : 0;
+    if (rs)
+        return rs == RFM_MOVE_LOOP_RS_ARMED ? LS_WAIT : LS_REC;
+    if (m->loop.to_dub[l] && lane_live(m, l) && !next)
+        return LS_DUB;
+    if (next && to_nslot(m, l) >= 0)
+        return LS_NEXT;
+    if (m->loop.to_dub[l] && lane_live(m, l))
+        return LS_DUB;
+    if (lane_live(m, l))
+        return LS_PLAY;
+    if (lane_play(m, l) >= 0 && running(m))
+        return LS_STOPPING;
+    return lane_play(m, l) >= 0 || to_loop(m, l) >= 0 ? LS_STOP : LS_EMPTY;
+}
+/* its bar ("2/4", Open: "2") and how far along the take, the loop or the wait for the bar is, 0..128 */
+static int lane_bar(const rfm_move_t *m, int l, int st, char *o, int cap)
+{
+    const rfm_move_loop_t *t = &m->loop;
+    int i;
+    o[0] = 0;
+    if (!t->st_ok)
+        return 0;
+    if (st == LS_REC)
+        for (i = 0; i < 2; i++)
+            if (t->st.rec[i].slot >= 0 && lane_of(t->st.rec[i].slot) == l && t->st.rec[i].state >= RFM_MOVE_LOOP_RS_RECORDING) {
+                const int b = t->st.rec[i].bar ? t->st.rec[i].bar : 1, n = t->st.rec[i].bars;
+                const int in = clampi(t->st.npk, 0, RFM_MOVE_LOOP_RPEAKS);
+                snprintf(o, (size_t)cap, n ? "%d/%d" : "%d", b, n);
+                return clampi(((n ? (b - 1) * RFM_MOVE_LOOP_RPEAKS : 0) + in) * 128 / (RFM_MOVE_LOOP_RPEAKS * (n ? n : 1)), 0, 128);
+            }
+    if (st == LS_WAIT)
+        return running(m) ? (clampi(t->st.beat, 0, 3) + 1) * 32 : 0;
+    if ((st == LS_DUB || st == LS_PLAY || st == LS_STOPPING) && lane_play(m, l) >= 0) {
+        const int n = bars_of_len(CSL(m, l * SCENES + lane_play(m, l))), pos = t->st.lane[l].pos;
+        snprintf(o, (size_t)cap, "%d/%d", pos * n / 65536 + 1, n);
+        return pos * 128 / 65536;
+    }
+    if (st == LS_NEXT)
+        snprintf(o, (size_t)cap, "%d", scene_of(to_nslot(m, l)) + 1);
+    return 0;
+}
+static void disc(mr_canvas_t *cv, int cx, int cy, int r, int full, int v)
+{
+    int x, y;
+    for (y = -r; y <= r; y++)
+        for (x = -r; x <= r; x++)
+            if (x * x + y * y <= r * r + 1 && (full || x * x + y * y >= (r - 1) * (r - 1)))
+                v2_px(cv, cx + x, cy + y, v);
+}
+/* a state's own shape, h high (11 the panel's, 7 the strip's); its width */
+static int st_mark(const rfm_move_t *m, mr_canvas_t *cv, int st, int x, int y, int h, int v)
+{
+    const int r = h / 2, q = h > 7 ? 4 : 3, c = y + r;
+    int i, d;
+    switch (st) {
+    case LS_REC:
+        if (blink(m, 500))
+            disc(cv, x + r, c, r, 1, v);
+        else
+            disc(cv, x + r, c, r, 0, v);
+        return h;
+    case LS_WAIT:
+        if (blink(m, 500))
+            disc(cv, x + r, c, r, 0, v);
+        return h;
+    case LS_DUB: disc(cv, x + q, c, q, 0, v), disc(cv, x + 2 * q, c, q, 1, v); return 3 * q + 1;
+    case LS_NEXT:
+        for (d = 0; d < 2; d++)
+            for (i = 0; i < h; i++)
+                v2_R(cv, x + d * (r + 1), y + i, 1 + (i < h - 1 - i ? i : h - 1 - i), 1, v);
+        return 2 * r + 2;
+    case LS_PLAY:
+        for (i = 0; i < h; i++)
+            v2_R(cv, x + 1, y + i, 1 + 2 * (i < h - 1 - i ? i : h - 1 - i), 1, v);
+        return h;
+    case LS_STOP: v2_R(cv, x + 1, y + 1, h - 2, h - 2, v); return h;
+    case LS_STOPPING:
+        if (blink(m, 400))
+            v2_R(cv, x + 1, y + 1, h - 2, h - 2, v);
+        return h;
+    default: v2_O(cv, x + 1, y + 1, h - 2, h - 2, v); return h;
+    }
+}
+/* what a tap of key k does now, as to_key does it ("": nothing) */
+static const char *key_word(const rfm_move_t *m, int l, int k)
+{
+    const int s = to_slot(m, l), rs = s >= 0 ? rec_state(m, s) : 0, pl = lane_play(m, l), nx = lane_next(m, l);
+    int c;
+    switch (k) {
+    case 0:
+        if (to_nslot(m, l) < 0 && (rs == RFM_MOVE_LOOP_RS_ENDING || (!rs && s < 0 && pl < 0 && to_loop(m, l) < 0)))
+            return "";
+        switch (to_job1(m, l)) {
+        case TI_REC: return "Rec";
+        case TI_CANCEL: return "Cancel";
+        case TI_DUBON: return "Dub";
+        default: return "Play";
+        }
+    case 1: return rs || (pl >= 0 && nx != STOP) || (nx >= 0 && nx != STOP) ? "Stop" : pl >= 0 ? "Now" : "";
+    case 2:
+        if (rs)
+            return "";
+        c = pl >= 0 ? l * SCENES + pl : to_loop(m, l) >= 0 ? to_loop(m, l) : s;
+        return c < 0 ? "" : has_loop(CSL(m, c)) ? "Repl" : "Rec";
+    default:
+        for (c = l * SCENES; c < (l + 1) * SCENES; c++)
+            if (!has_loop(CSL(m, c)) && !rec_state(m, c))
+                return "Next";
+        return "";
+    }
+}
+/* what just happened that the state does not say (an undo, a full lane ..): its word, its icon */
+static const char *ev_word(const rfm_move_t *m, int l, int *icn)
+{
+    const rfm_move_loop_t *t = &m->loop;
+    const int k = t->to_ev[1][0] == l + 1 ? 1 : 0;
+    if (!t->to_ms || now(m) - t->to_ms >= TO_OVL_MS || t->to_ev[k][0] != l + 1)
+        return NULL;
+    *icn = t->to_ev[k][1];
+    switch (*icn) {
+    case TI_FULL: return "FULL";
+    case TI_BLOCK: return "BLOCKED";
+    case TI_LONG: return "TOO LONG";
+    case TI_CANCEL: return "CANCEL";
+    case TI_NOTHING: return "NOTHING";
+    case TI_UNDO: return "UNDO";
+    case TI_REDO: return "REDO";
+    case TI_CLEAR: return "CLEAR";
+    default: return NULL;
+    }
+}
+static void pan_src(const rfm_move_t *m, mr_canvas_t *cv, int l, int x)   /* (hf_looper_6) what it will record */
+{
+    const int src = m->loop.lane[l][RFM_MOVE_LOOP_L_SOURCE], r = src_res(m, src);
+    char g[4];
+    ic(cv, I_SRC, x, 2, 1);
+    if (src == RFM_MOVE_LOOP_SRC_INPUT) {
+        ic(cv, I_IN, x + 15, 2, 1);
+        return;
+    }
+    snprintf(g, sizeof g, "%s", r == RFM_MOVE_LOOP_SRC_KIT ? "K" : r == RFM_MOVE_LOOP_SRC_MIX ? "M" : r == RFM_MOVE_LOOP_SRC_LOOPS ? "L" : "");
+    if (!g[0])
+        snprintf(g, sizeof g, "%d", r == RFM_MOVE_LOOP_SRC_PLAYED ? m->fw.active % 3 + 1 : r - RFM_MOVE_LOOP_SRC_TRACK1 + 1);
+    v2_T(cv, x + 15, 1, g, 2, 1);
+}
+static void panel(const rfm_move_t *m, mr_canvas_t *cv, int l)
+{
+    const rfm_move_loop_t *t = &m->loop;
+    const int st = lane_st(m, l, 1), band = st == LS_REC || st == LS_DUB;
+    int k, pos, icn = 0, x, ink = !band;
+    const char *ev = ev_word(m, l, &icn);
+    char b[12], n[4];
+    pos = lane_bar(m, l, st, b, sizeof b);
+    if (ev)
+        ink = 1, b[0] = 0;
+    else if (band)
+        v2_R(cv, 0, 0, 128, 16, 1);
+    snprintf(n, sizeof n, "%d", l + 1);
+    v2_R(cv, 1, 0, 14, 16, ink);
+    v2_T(cv, 3, 1, n, 2, !ink);
+    if (ev)
+        ic(cv, TI_IC[icn], 18, 2, 1);
+    else
+        st_mark(m, cv, st, 18, 2, 11, ink);
+    x = v2_T(cv, 33, 1, ev ? ev : LS_W[st], 2, ink);
+    if (!ev && st == LS_WAIT)
+        pan_src(m, cv, l, 100);
+    if (b[0] && x + v2_tw(b, 2) > 127 && strchr(b, '/'))   /* ("12/16" beside PLAY: the bar alone) */
+        *strchr(b, '/') = 0;
+    if (b[0])
+        v2_T(cv, 127 - v2_tw(b, 2), 1, b, 2, ink);
+    v2_R(cv, 0, 16, pos, 1, 1);
+    for (k = 0; k < 4; k++) {
+        const int bx = k * 32, i = 4 * l + k, dn = (t->to_down >> i & 1) && !((t->to_used | t->to_held) >> i & 1);
+        const uint32_t el = dn ? now(m) - t->to_pms[i] : 0, all = k ? RFM_MOVE_LOOP_CLEAR_MS : RFM_MOVE_LOOP_UNDO_MS;
+        const int hold = dn && k < 2 && el >= RFM_MOVE_SEQ_HOLD_MS &&
+                         (k ? to_clears(m, l) >= 0 : t->to_us[l] || t->to_dub[l] || st == LS_REC || st == LS_WAIT);
+        const char *w = hold ? (k ? "Clear" : t->to_ur[l] && !t->to_dub[l] && st != LS_REC && st != LS_WAIT ? "Redo" : "Undo")
+                             : key_word(m, l, k);
+        const int wide = !hold && !strcmp(w, "Cancel");   /* (keys 1 and 2 both cancel a take that waits) */
+        const int bw = wide ? 63 : 31, solid = dn && !hold;
+        if (!w[0]) {
+            v2_dotH(cv, bx + 10, 23, 11);
+            continue;
+        }
+        if (solid || (st == LS_NEXT && !k && !hold && !ev))   /* (pressed; Next's: key 1 records there) */
+            v2_R(cv, bx, 18, bw, 11, 1);
+        else
+            v2_O(cv, bx, 18, bw, 11, 1);
+        v2_TC(cv, bx + bw / 2, 20, w, 1, !(solid || (st == LS_NEXT && !k && !hold && !ev)));
+        if (hold)
+            v2_XR(cv, bx + 1, 19, (int)(el >= all ? (uint32_t)(bw - 2) : el * (uint32_t)(bw - 2) / all), 9);
+        k += wide;
+    }
+    v2_R(cv, 0, 30, 128, 1, 1);
+}
+/* the lanes the strip shows, the one recording first (at most two): what records, waits or overdubs */
+static int strip_lanes(const rfm_move_t *m, int8_t o[2])
+{
+    static const uint8_t ORD[3] = { LS_REC, LS_DUB, LS_WAIT };
+    int l, k, n = 0;
+    for (k = 0; k < 3; k++)
+        for (l = 0; l < LANES; l++)
+            if (n < 2 && lane_st(m, l, 0) == ORD[k]) {
+                if (o)
+                    o[n] = (int8_t)l;
+                n++;
+            }
+    return n;
+}
+static int strip(const rfm_move_t *m, mr_canvas_t *cv)
+{
+    const rfm_move_loop_t *t = &m->loop;
+    int8_t ln[2];
+    const int n = strip_lanes(m, ln);
+    int k;
+    if (!n || (rfmv_loop_shown(m) && rec_any(m) >= 0) || t->kn_dn || (t->kn_ms && now(m) - t->kn_ms < RFM_MOVE_POPUP_MS))
+        return 0;                                       /* (the Looper view's own recording screen; a knob in use:
+                                                         * its popup whole, the steps still red) */
+    mr_gfx_clear(cv, 0);
+    for (k = 0; k < n; k++) {
+        const int w = n > 1 ? 63 : 128, x0 = k * 65, st = lane_st(m, ln[k], 0), band = st != LS_WAIT;
+        char b[12], d[4];
+        const int pos = lane_bar(m, ln[k], st, b, sizeof b);
+        int x;
+        if (band)
+            v2_R(cv, x0, 0, w, 9, 1);
+        snprintf(d, sizeof d, "%d", ln[k] + 1);
+        v2_R(cv, x0 + 1, 0, 7, 9, !band);
+        v2_T(cv, x0 + 2, 1, d, 1, band);
+        st_mark(m, cv, st, x0 + 11, 1, 7, !band);
+        x = v2_T(cv, x0 + 25, 1, LS_W[st], 1, !band);
+        if (b[0] && x + v2_tw(b, 1) > x0 + w - 1 && strchr(b, '/'))
+            *strchr(b, '/') = 0;
+        if (b[0])
+            v2_T(cv, x0 + w - 1 - v2_tw(b, 1), 1, b, 1, !band);
+        v2_R(cv, x0, 9, pos * w / 128, 1, 1);
+    }
+    return STRIP_H;
+}
+void rfmv_loop_kn(rfm_move_t *m, const mr_event_t *ev)
+{
+    rfm_move_loop_t *t = LP(m);
+    if ((ev->type != MR_EV_KNOB && ev->type != MR_EV_TOUCH) || ev->index < 0 || ev->index > 8)
+        return;                                         /* (the knobs and the volume knob, not the jog) */
+    if (ev->type == MR_EV_TOUCH)
+        t->kn_dn = (uint16_t)(ev->value ? t->kn_dn | 1u << ev->index : t->kn_dn & ~(1u << ev->index));
+    t->kn_ms = now(m) ? now(m) : 1;
+}
+/* its card on toggle (the keys' jobs in four boxes), a lane's level, the panel or the strip: the rows it takes */
 int rfmv_loop_to_screen(const rfm_move_t *m, mr_canvas_t *cv)
 {
     const rfm_move_loop_t *t = &m->loop;
@@ -3427,77 +3705,24 @@ int rfmv_loop_to_screen(const rfm_move_t *m, mr_canvas_t *cv)
             }
         else
             v2_TC(cv, 64, 30, "Steps: sequencer", 1, 1);
-        return 1;
+        return 64;
     }
     if (!rfmv_loop_to_steps(m))
-        return 0;
+        return strip(m, cv);
     for (l = 0; l < LANES && !(t->to_down >> (4 * l) & 15); l++) {}
     if (l < LANES && t->to_lvl) {                       /* (the lane's level) */
         mr_gfx_clear(cv, 0);
         level_screen(m, cv, KL_LVL0 + t->to_lvl - 1);
-        return 1;
+        return 64;
     }
-    if (l < LANES && !((t->to_held >> (4 * l)) & 15)) { /* (a key held: the lane's keys as icons, its own filled; held
-                                                         * on, keys 1 and 2: the hold's, its bar filling) */
-        char n[4];
-        snprintf(n, sizeof n, "%d", l + 1);
-        v2_R(cv, 0, 0, 128, 16, 0);
-        v2_R(cv, 1, 1, 9, 11, 1);
-        v2_T(cv, 3, 3, n, 1, 0);
-        for (k = 0; k < 4; k++) {
-            const int x = 14 + k * 29, i = 4 * l + k, dn = t->to_down >> i & 1;
-            const uint32_t el = dn ? now(m) - t->to_pms[i] : 0, all = k ? RFM_MOVE_LOOP_CLEAR_MS : RFM_MOVE_LOOP_UNDO_MS;
-            const int hold = dn && k < 2 && el >= RFM_MOVE_SEQ_HOLD_MS && (k ? to_clears(m, l) >= 0 : t->to_us[l] || t->to_dub[l]);
-            const int j = hold ? (k ? TI_CLEAR : t->to_ur[l] && !t->to_dub[l] ? TI_REDO : TI_UNDO)
-                        : k == 0 ? to_job1(m, l) : k == 1 ? TI_STOP : k == 2 ? TI_RPL : TI_NEXT;
-            if (dn && !hold)
-                v2_R(cv, x, 0, 27, 13, 1);
-            else
-                v2_O(cv, x, 0, 27, 13, 1);
-            ic(cv, TI_IC[j], x + 8, 1, !(dn && !hold));
-            if (hold)
-                v2_R(cv, x + 1, 13, (int)(el >= all ? 25 : el * 25u / all), 2, 1);
-        }
-        return 2;
+    if (l >= LANES && t->to_ms && now(m) - t->to_ms < TO_OVL_MS)   /* (a key just used: its lane 2 s longer) */
+        l = t->to_ev[1][0] ? t->to_ev[1][0] - 1 : t->to_ev[0][0] ? t->to_ev[0][0] - 1 : LANES;
+    if (l < LANES) {
+        mr_gfx_clear(cv, 0);
+        panel(m, cv, l);
+        return PANEL_H;
     }
-    if (t->to_ms && now(m) - t->to_ms < TO_OVL_MS) {    /* (hf_steplooper_12) what happened, as icons: the lane's number
-                                                         * in a box, its icon; a recording its source's sign
-                                                         * (hf_looper_6) */
-        int x = 1;                                      /* (rows 0..10: the overlay's) */
-        v2_R(cv, 0, 0, 128, 11, 0);
-        v2_R(cv, 0, 10, 128, 1, 1);
-        for (k = 0; k < 2; k++) {
-            const int ln = t->to_ev[k][0] - 1, ic_ = t->to_ev[k][1];
-            char n[4];
-            if (ln < 0 || ln >= LANES)
-                continue;
-            snprintf(n, sizeof n, "%d", ln + 1);
-            v2_R(cv, x, 0, 9, 10, 1);
-            v2_T(cv, x + 2, 2, n, 1, 0);
-            if (ic_ > TI_NONE && ic_ < (int)(sizeof TI_IC / sizeof TI_IC[0]))
-                ic(cv, TI_IC[ic_], x + 12, 0, 1);
-            x += 26;
-            if (ic_ == TI_REC || ic_ == TI_RPL) {       /* (what it records) */
-                const int src = t->lane[ln][RFM_MOVE_LOOP_L_SOURCE];
-                if (src == RFM_MOVE_LOOP_SRC_INPUT)
-                    ic(cv, I_IN, x - 2, 0, 1), x += 12;
-                else {
-                    char g[4];
-                    const int r = src_res(m, src);
-                    if (src == RFM_MOVE_LOOP_SRC_PADS)
-                        v2_O(cv, x - 2, 2, 6, 6, 1), v2_R(cv, x, 4, 2, 2, 1), x += 6;
-                    snprintf(g, sizeof g, "%s", r == RFM_MOVE_LOOP_SRC_KIT ? "K" : r == RFM_MOVE_LOOP_SRC_MIX ? "M"
-                                                : r == RFM_MOVE_LOOP_SRC_LOOPS ? "L" : "");
-                    if (!g[0])
-                        snprintf(g, sizeof g, "%d", r == RFM_MOVE_LOOP_SRC_PLAYED ? m->fw.active % 3 + 1 : r - RFM_MOVE_LOOP_SRC_TRACK1 + 1);
-                    x = v2_T(cv, x - 2, 2, g, 1, 1) + 6;
-                }
-            }
-            x += 4;
-        }
-        return 1;
-    }
-    return 0;
+    return strip(m, cv);
 }
 int rfmv_loop_to_timed(const rfm_move_t *m)
 {
@@ -3510,9 +3735,11 @@ int rfmv_loop_to_timed(const rfm_move_t *m)
     for (l = 0; l < LANES; l++)
         if (t->to_fl[l] && now(m) - t->to_fl_ms[l] < TO_FL_MS + 100)
             return 1;
+    if (strip_lanes(m, NULL))                           /* (the recording strip: in every view) */
+        return 1;
     if (!rfmv_loop_to_steps(m))
         return 0;
-    if (rec_any(m) >= 0 || t->to_down)                  /* (a key held: key 4's hold) */
+    if (t->to_down)                                     /* (a key held: its hold's bar) */
         return 1;
     for (l = 0; l < LANES; l++)
         if (lane_next(m, l) >= 0 || (lane_play(m, l) >= 0 && running(m)))

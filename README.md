@@ -1612,6 +1612,10 @@ tabs), its click the slot's tap (record, end, play, stop: at the bar, no double 
 slot or ends the recording, knobs 1..4 the lanes' levels (5..8 dark, dead; the kit's and the looper's views under it
 yield the knobs: `rfmv_smp_loops_tab`). The pads stay the layer's under the app.
 
+**The loop keys' panel and strip (2026-11-29):** a loop key held, and 2 s after (also when a take ends and its loop
+starts): the panel (rows 0-30), the lane's state and what a tap of each key does now. While a lane waits, records or
+overdubs: the strip (rows 0-9) over any view, except on the Looper view's recording screen and while a knob is in use.
+
 **The Mixer, five tracks (2026-11-29):** knobs 1-5 and pad columns 1-5 are slots 1-3, the kit and the Loops strip
 (`MIX` slot `RFM_MOVE_LOOP_SLOT`, 4; level, pan, sends), each in its colour; Level / Pan (row 1) and Send 1-3 (row 2)
 are on columns 6-8. The screen has a live meter for each track (`rfm_move_set_meters`, -40..+6 dB, falling 30 dB a
@@ -2086,7 +2090,7 @@ branches, no drawing): a host may ask every frame and send it on when it changes
 |---|---|
 | `power` | the power button's Shut Down? |
 | `back`, `track4`, `layout`, `shift` | Back held; Track 4 held (its menu); Track 1-3 held (the Layout menu); the Shift layer (the shortcuts' icons lit: Shift held in the sequencer) |
-| `steplooper` | the step looper's card (turned on), or one of its keys held or just used (its overlay) |
+| `steplooper` | the step looper's card (turned on), or one of its keys held or just used (its panel) |
 | `states` | the States layer |
 | `projects`, `firmwares`, `firmwares/catalog`, `fx/mixer`, `fx/routing`, `fx/midi`, `fx/audio` | Track 4's layers and the firmware lists |
 | `sampler` | the sampler app |

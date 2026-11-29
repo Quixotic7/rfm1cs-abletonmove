@@ -2346,6 +2346,7 @@ void rfm_move_input(rfm_move_t *m, const mr_event_t *ev, uint32_t now_ms)
 {
     m->in_ms = now_ms;                                  /* (0.9.0: the input's clock, for double taps) */
     m->say_stepev = ev->type == MR_EV_STEP;
+    rfmv_loop_kn(m, ev);
     if (ev->type == MR_EV_BUTTON && ev->index == MR_CC_BACK && ev->value)
         m->say_bdown = m->say_n;                        /* (0.6.3) Back: nothing said from its press to its release: */
     m->say_back = m->speech && ev->type == MR_EV_BUTTON && ev->index == MR_CC_BACK && !ev->value &&
