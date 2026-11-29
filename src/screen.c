@@ -66,6 +66,7 @@ static int pop_held(const rfm_move_t *m)
     case POP_CC:
     case POP_TRKINFO:
     case POP_EPK:                                       /* (0.14.0: the ENGINE page's knob) */
+    case POP_IPK:                                       /* (2026-11-29: an instrument's) */
     case POP_TRIG: return m->touched == i;
     case POP_SELECT: return 0;                          /* (turning only: a moment after the last detent) */
     case POP_DRUM: return i < RFM_MOVE_NPADS && m->pad_down[i];
@@ -1234,6 +1235,8 @@ static void popups(const rfm_move_t *m, mr_canvas_t *cv)
             g_full = 1;
         } else if (m->pop == POP_EPK || m->pop == POP_EPA) {   /* (0.14.0) the ENGINE page: a knob; arriving */
             g_full = rfmv_ep_pop_screen(m, cv);
+        } else if (m->pop == POP_IPK) {                 /* (2026-11-29) an instrument's knob */
+            g_full = rfmv_inst_pop_screen(m, cv);
         } else if (m->pop == POP_FWLV) {                /* (0.12.x) the FM-1 page's level: "Knobs" / "Knobs+Keys" */
             rfmv_pop_screen(cv, "FM-1", m->pop_i ? "Knobs+Keys" : "Knobs", 2, m->pop_i != 0, NULL);
             g_full = 1;

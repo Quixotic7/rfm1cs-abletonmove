@@ -402,6 +402,14 @@ enum {
 #define RFM_MOVE_ACT_LOOP_FILE 95
 #define RFM_MOVE_ACT_LOOP_PEAKS 96
 #define RFM_MOVE_ACT_LOOP_DUB 97
+/* (2026-11-29) Schwung instruments on firmware slots (README "Instruments"; only with RFM_MOVE_CAP_INST): INST: slot,
+ * param (its index 0..127), value (0..its imax), op RFM_MOVE_INST_*:
+ *  - SET: the knob's own value. Merged to one a (slot, parameter) per rfm_move_seq_advance (the latest, at frame 0). A
+ *    lock in effect on it stays: the new value is what a FREE goes back to;
+ *  - LOCK: a step's value, from frame on (before its notes), until the next LOCK or a FREE. It never becomes the knob's
+ *    own value, nor part of a saved sound;
+ *  - FREE: the knob's own value again (value: that value, for the host's record only) */
+#define RFM_MOVE_ACT_INST 100
 enum { RFM_MOVE_LOOP_R_START, RFM_MOVE_LOOP_R_END, RFM_MOVE_LOOP_R_CANCEL };
 #define RFM_MOVE_LOOP_LANES 4
 #define RFM_MOVE_LOOP_SCENES 8
@@ -500,6 +508,7 @@ enum { RFM_MOVE_SMP_OP_DELETE = 1, RFM_MOVE_SMP_OP_TRIM, RFM_MOVE_SMP_OP_NORMALI
        RFM_MOVE_SMP_OP_FADE_IN, RFM_MOVE_SMP_OP_FADE_OUT, RFM_MOVE_SMP_OP_UNDO };   /* SMP_EDIT's index; _UNDO: answers */
 enum { RFM_MOVE_EP_SET = 1, RFM_MOVE_EP_LOCK = 2, RFM_MOVE_EP_FREE = 3, RFM_MOVE_EP_FREE_ALL = 4 };   /* (EP's op; only
                                                          * SET is sent before the engine locks) */
+enum { RFM_MOVE_INST_SET = 1, RFM_MOVE_INST_LOCK = 2, RFM_MOVE_INST_FREE = 3 };   /* (INST's op) */
 typedef struct {
     uint8_t kind;                                       /* RFM_MOVE_ACT_* */
     uint8_t index, down, vel;
@@ -608,6 +617,9 @@ typedef struct {
     /* (version 9, the kit: stage 3a) the view Track 4 was left on: 0 the Mixer or Routing (as fx_page says), 1 the Kit
      * view. Older images load 0 */
     uint8_t t4_kit;
+    /* (2026-11-29, RFM_MOVE_CAP_INST) the browser's list used last: 0 Firmwares, 1 Instruments. Saved in pop_half's
+     * byte, bit 3 (no new version, as Low Octave's) */
+    uint8_t fw_inst;
 } rfm_move_settings_t;
 enum { RFM_MOVE_VEL_DYNAMIC, RFM_MOVE_VEL_FIXED, RFM_MOVE_VEL_SOFT, RFM_MOVE_VEL_HARD, RFM_MOVE_VEL_LINEAR, RFM_MOVE_VEL_N };
 /* (the jog's order: Dynamic, Fixed, Soft, Linear, Hard; LINEAR came last, so older settings keep their values) */
@@ -683,6 +695,11 @@ typedef struct {
                                                          * colour), 255 none */
     uint8_t virt;                                       /* (0.5.4) 1: a Fantasy CFW (a virtual firmware: Elasticat,
                                                          * Ripple); badged, and step 16's filter */
+    /* (2026-11-29, the owner's: "instead of loading a FM-1 firmware on a track instead load a schwung instrument";
+     * RFM_MOVE_CAP_INST) */
+    uint8_t inst;                                       /* 1: a Schwung instrument (its id starts RFM_MOVE_INST_ID):
+                                                         * in the browser's other list, never among the firmwares */
+    const char *abbrev;                                 /* .. its two letters in the grid (NULL: from its name) */
 } rfm_move_fw_t;
 
 /* ---- (0.4.0) FX setup (Session in the projects view): 3 MIDI FX slots in series, each firmware's track filter, 3
@@ -711,6 +728,10 @@ typedef struct {
     float lo, hi;                                       /* lo != hi: 0..127 shows as lo..hi (linear), with */
     uint8_t decimals;                                   /* .. this many decimals, and */
     const char *unit;                                   /* .. this unit after it ("%", "ms", "Hz"; NULL none) */
+    /* (2026-11-29, instruments only; the FX read neither) */
+    uint16_t imax;                                      /* its values are 0..imax (a preset number past 127, whole
+                                                         * numbers by their own steps); 0: 127, a list its words */
+    uint8_t nolock;                                     /* 1: it has no step locks (the host's: it changes others) */
 } rfm_move_fx_param_t;
 typedef struct {                                        /* (0.5.0) a parameter page: a ui_hierarchy level's 8 knobs */
     const char *name;                                   /* the level's name ("Advanced", "Advanced 2"); NULL none */
@@ -827,6 +848,11 @@ typedef struct {
     uint8_t fx_del;                                     /* Delete held in FX setup (Delete + pad empties a slot) */
     /* (0.5.10) */
     uint8_t caps;                                       /* the host's RFM_MOVE_CAP_* (rfm_move_fw_caps) */
+    /* (2026-11-29) the Instruments list: the banks (Favorites, All) of the list not shown, and its selection */
+    uint8_t bank2[2];
+    int16_t sel2;
+    uint8_t lst;                                        /* .. the list shown now: 0 Firmwares, 1 Instruments (the
+                                                         * setting's, while there is an instrument) */
     /* (0.12.0) */
     uint16_t steps_down;                                /* the browser's step keys down (white at the press, a14) */
     /* (0.13.0, RFM_MOVE_CAP_PROJFW) States as a layer over any view (projfw.c) */
@@ -1102,6 +1128,8 @@ typedef struct {
     uint8_t lstart[RFM_MOVE_SEQ_CLIPS];                 /* .. the loop's first step (lstart + len <= 256) */
     uint8_t made[RFM_MOVE_SEQ_CLIPS / 8];               /* bits: clips made (an empty clip, a session pad press) */
     uint16_t nnotes, nlocks;
+    uint8_t ilk;                                        /* (2026-11-29, saved as bit 1 of the blob's byte 5) its locks
+                                                         * 136..251 on tracks 1..12 are instruments' */
     rfm_move_note_t notes[RFM_MOVE_SEQ_NOTES];
     rfm_move_lock_t locks[RFM_MOVE_SEQ_LOCKS];
     /* ---- the clock */
@@ -1321,6 +1349,8 @@ typedef struct {
     /* (0.14.0, the owner's 2026-11-24) the ENGINE knob page shown (with trig 0, fwp 0; s.bank keeps the CC bank), and
      * its page list open (the jog's click) */
     uint8_t eng, ep_list;
+    uint8_t ipg;                                        /* (2026-11-29) an instrument's knob page shown, + 1 (kpage
+                                                         * 16 + the page), 0 none (trig, fwp and eng 0 with it) */
     /* (2026-11-26) SEQ_MSG_AUTOCLR's second row: the parameter whose locks Delete + a knob's touch cleared */
     char msg_name[20];
     /* (2026-11-26, the owner's) a step held, a knob touched, then Delete pressed: that knob's lock on the held steps
@@ -1818,6 +1848,29 @@ typedef struct {                                        /* (kit.c) */
     uint32_t lkc_ms;
 } rfm_move_kit_t;
 
+/* ---- (2026-11-29, the owner's) Schwung instruments on the firmware slots (instr.c; RFM_MOVE_CAP_INST) */
+#define RFM_MOVE_INST_LOCK0 136                         /* parameter k's step lock: cc RFM_MOVE_INST_LOCK0 + k */
+#define RFM_MOVE_INST_LOCKS 116                         /* .. k below this (the numbers a lock may have: to 251) */
+typedef struct {
+    const rfm_move_fx_module_t *md[RFM_MOVE_FW_SLOTS];  /* each slot's parameters and pages (the host's), NULL none */
+    uint16_t val[RFM_MOVE_FW_SLOTS][RFM_MOVE_FX_PARAMS];   /* the knobs' own values (never a lock's) */
+    uint32_t own_ms[RFM_MOVE_FW_SLOTS][RFM_MOVE_FX_PARAMS];   /* .. turned here when (0 never) */
+    uint8_t set[RFM_MOVE_FW_SLOTS][RFM_MOVE_FX_PARAMS / 8];   /* .. turned, its SET not sent yet (bits) */
+    uint8_t nolock[RFM_MOVE_FW_SLOTS][RFM_MOVE_FX_PARAMS / 8];   /* too slow for a step (rfm_move_inst_nolock) */
+    int8_t acc[RFM_MOVE_NKNOBS];                        /* a list's ticks short of a word */
+    /* the locks in effect: each track's, on one slot */
+    int8_t lk_slot[RFM_MOVE_SEQ_TRACKS];                /* -1 none */
+    uint8_t lk_on[RFM_MOVE_SEQ_TRACKS][RFM_MOVE_INST_LOCKS / 8 + 1];
+    uint8_t lk_val[RFM_MOVE_SEQ_TRACKS][RFM_MOVE_INST_LOCKS];
+    uint8_t lk_done[RFM_MOVE_SEQ_TRACKS];               /* .. the step at the playhead has been entered */
+    /* the slots */
+    uint8_t mask;                                       /* bits: they held an instrument when last looked at */
+    uint8_t il[RFM_MOVE_FW_SLOTS];                      /* an instrument's layout there (RFM_MOVE_LAY_SCALE ..), 0 not
+                                                         * chosen yet; slot[].lay stays the firmware's */
+    uint8_t tkback;                                     /* bits: its takeover went just now (an instrument coming: the
+                                                         * layout stays the takeover's for the firmware's return) */
+} rfm_move_inst_t;
+
 /* ---- (looper stage 1, the owner's 2026-11-26) the looper (looper.c; RFM_MOVE_CAP_LOOPER; the actions LOOP_* above) */
 #define RFM_MOVE_LOOP_RPEAKS 32                         /* a recording's peaks a bar (the status's) */
 typedef struct {                                        /* the host's looper now (rfm_move_loop_status) */
@@ -2145,6 +2198,7 @@ typedef struct {
     uint8_t fw_tap_cell;                                /* .. its cell + 1, 0 none */
     uint8_t clk_on;                                     /* (0.9.0) the clock is going out (Start sent) */
     uint32_t in_ms;                                     /* (0.9.0) rfm_move_input's now_ms, the latest */                                   /* (speech) the held Tracks whose menu showed (said once up) */
+    rfm_move_inst_t inst;                               /* (2026-11-29) instruments (instr.c) */
     /* (0.13.0, RFM_MOVE_CAP_PROJFW) a project's firmwares (projfw.c) */
     char pfw_want[RFM_MOVE_FW_SLOTS][RFM_MOVE_FW_ID_MAX];   /* the open project's firmwares (a missing one kept) */
     uint8_t pfw_touched;                                /* bits: the slot changed by the user since the project loaded */
@@ -2422,6 +2476,34 @@ enum { RFM_MOVE_CAP_SLOTS = 1, RFM_MOVE_CAP_FX = 2, RFM_MOVE_CAPS_ALL = 3 };
  * Without it (an older host) a project load never touches the firmwares (a version 9 project's firmware part is saved
  * back as it was), and States keep the 0.12.0 gestures. */
 enum { RFM_MOVE_CAP_PROJFW = 4 };
+/* (2026-11-29, the owner's) Schwung instruments (README "Instruments"). RFM_MOVE_CAP_INST (not in RFM_MOVE_CAPS_ALL):
+ * a slot may hold an instrument instead of a firmware: an id that starts RFM_MOVE_INST_ID. Everything by id (FW_LOAD,
+ * the slots, the library, PROJECT_FW, the STATE_* actions) is the firmwares'. The list's entries with `inst` set are the
+ * browser's second list (a jog click with nothing selected switches). Such a slot always has a note layout; its knob
+ * pages are its own. Without it an id is an id, as before, and entries with `inst` set are not shown */
+enum { RFM_MOVE_CAP_INST = 128 };
+#define RFM_MOVE_INST_ID "sw-"
+/* a slot's instrument: its parameters and pages (an FX module's types: imax and nolock count here; the host's, valid
+ * and unchanged until the next call for this slot) and its values (n of them, by index, 0..imax; the rest their
+ * defaults). Call it with each new instance, once rfm_move_fw_slots has named it (it starts with no lock: what the
+ * core had sounding there is forgotten, nothing is sent), NULL for none (before another id comes to the slot is fine:
+ * a slot that holds no instrument has none). A module with no parameters: no pages */
+void rfm_move_inst_module(rfm_move_t *m, int slot, const rfm_move_fx_module_t *md, const uint16_t *val, int n);
+/* its values changed by themselves (a preset's): a parameter turned here in the last RFM_MOVE_INST_OWN_MS keeps its
+ * own. 1: the Move's screen shows it (redraw) */
+#define RFM_MOVE_INST_OWN_MS 500
+int rfm_move_inst_values(rfm_move_t *m, int slot, const uint16_t *val, int n);
+/* a parameter that turned out too slow for a step: no locks from now on (what sounds is let go: FREE) */
+void rfm_move_inst_nolock(rfm_move_t *m, int slot, int param);
+/* the slot's instrument was taken out (too busy, no memory ..): why on the screen ("Too busy"), the slot empty, the
+ * open project still wants it (its id is saved, as a missing firmware's) */
+void rfm_move_inst_refused(rfm_move_t *m, int slot, const char *why);
+int rfm_move_inst_slot(const rfm_move_t *m, int slot);  /* 1: the slot holds an instrument */
+/* the knob's own value of parameter k there, -1 none */
+int rfm_move_inst_value(const rfm_move_t *m, int slot, int k);
+/* (a step's locks) parameter k is RFM_MOVE_INST_LOCK0 + k on a clip of tracks 1..12, k < RFM_MOVE_INST_LOCKS, the value
+ * 0..254 as it is (imax <= 254). Tracks 13..16 are the kit's: the same numbers there are its own locks, so an
+ * instrument has none on them, whoever plays them (README "Instruments"): RFM_MOVE_INST_LOCK0, _LOCKS above */
 void rfm_move_fw_caps(rfm_move_t *m, int caps);
 int rfm_move_fw_caps_get(const rfm_move_t *m);
 /* (0.13.0) the host's answer to RFM_MOVE_ACT_PROJECT_FW: 0..99 loading (a percentage; each one restarts the slot's

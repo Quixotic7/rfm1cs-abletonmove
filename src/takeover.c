@@ -17,7 +17,7 @@ static int tk_slot(const rfm_move_t *m) { return m->fw.active < RFM_MOVE_FW_SLOT
 int rfmv_tk_mode(const rfm_move_t *m)
 {
     const int s = tk_slot(m);                           /* (0.8.0: the slot's layout is its takeover, proposal 2) */
-    return m->s.mode == RFM_MOVE_MODE_FM1 && m->s.slot[s].lay == RFM_MOVE_LAY_TK && m->tk[s].claims;
+    return m->s.mode == RFM_MOVE_MODE_FM1 && rfmv_lay(m, s) == RFM_MOVE_LAY_TK && m->tk[s].claims;
 }
 /* .. and shown now: the claimed controls are the firmware's */
 int rfmv_tk_on(const rfm_move_t *m)
@@ -402,6 +402,7 @@ void rfm_move_set_takeover(rfm_move_t *m, int slot, unsigned claims, const char 
     if (!t->claims && m->s.slot[slot].lay == RFM_MOVE_LAY_TK) {   /* (no takeover now: the open one closes, the
                                                          * FM-1 layout) */
         t->mode = 0;
+        m->inst.tkback = (uint8_t)(m->inst.tkback | 1u << slot);   /* (2026-11-29: kept when an instrument comes) */
         m->s.slot[slot].lay = RFM_MOVE_LAY_FM1;
         rfmv_changed(m);
         if (shown)

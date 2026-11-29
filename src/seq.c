@@ -585,7 +585,7 @@ void rfmv_seq_paste_step(rfm_move_t *m, int clip, int step)
     for (i = 0; i < q->clip_nl; i++) {
         const rfm_move_lock_t l = q->clip_locks[i];
         const int d = step + l.step - q->clip_step;
-        if (d >= 0 && d < RFM_MOVE_SEQ_MAXLEN)
+        if (d >= 0 && d < RFM_MOVE_SEQ_MAXLEN && rfmv_inst_lock_ok(m, l.clip, clip, l.cc))
             rfmv_seq_lock_set(m, clip, d, l.cc, l.val);
     }
 }
@@ -603,7 +603,8 @@ void rfmv_seq_paste_clip(rfm_move_t *m, int clip)
         rfmv_seq_note_copy(m, clip, n->step, n);
     }
     for (i = 0; i < q->clip_nl; i++)
-        rfmv_seq_lock_set(m, clip, q->clip_locks[i].step, q->clip_locks[i].cc, q->clip_locks[i].val);
+        if (rfmv_inst_lock_ok(m, q->clip_locks[i].clip, clip, q->clip_locks[i].cc))
+            rfmv_seq_lock_set(m, clip, q->clip_locks[i].step, q->clip_locks[i].cc, q->clip_locks[i].val);
     rfmv_seq_cset_set(m, clip, q->clip_cset);           /* (0.12.0) */
 }
 void rfmv_seq_track_copy(rfm_move_t *m, int from, int to)
@@ -641,7 +642,8 @@ void rfmv_seq_clip_dup(rfm_move_t *m, int from, int to)
         rfm_move_lock_t c;
         rfmv_seq_clip_lock_range(m, from, &lo);
         c = q->locks[lo + k];
-        rfmv_seq_lock_set(m, to, c.step, c.cc, c.val);
+        if (rfmv_inst_lock_ok(m, from, to, c.cc))
+            rfmv_seq_lock_set(m, to, c.step, c.cc, c.val);
     }
     (void)hi;
 }
@@ -1042,6 +1044,7 @@ static void launch_now(rfm_move_t *m, int track, int scene, int32_t T)
 {
     rfm_move_track_t *t = &m->seq.tr[track];
     rfmv_seq_release(m, track);
+    rfmv_inst_release(m, track);                        /* (2026-11-29: the clip's locks with its notes) */
     t->queued = SEQ_NONE;
     if (scene < 0) {
         if (t->grow == 1 && t->pos >= 0)
@@ -1057,19 +1060,36 @@ static void launch_now(rfm_move_t *m, int track, int scene, int32_t T)
 }
 
 static void clip_note(rfm_move_t *m, int tr, int note, int vel, int len, int kw);
+/* (2026-11-29, instr.c) when a step's first note sounds, ticks from its start (its locks are due then; none: its
+ * swung grid's time) */
+static int step_at(const rfm_move_t *m, int tr, int clip, int grid, int ps)
+{
+    int lo, hi = rfmv_seq_range(m, clip, ps, &lo), i, at = groove_at(m, tr, grid, 0);
+    for (i = lo; i < hi; i++) {
+        const int mt = groove_at(m, tr, grid, micro_ticks(m->seq.notes[i].micro, m->seq.tr[tr].tps));
+        if (i == lo || mt < at)
+            at = mt;
+    }
+    return at;
+}
 /* a track's tick: the playhead on, then what is due now */
 static void track_tick(rfm_move_t *m, int tr, int32_t T)
 {
     rfm_move_seq_t *q = &m->seq;
     rfm_move_track_t *t = &q->tr[tr];
     int clip, i, lo, hi;
-    if (t->active < 0 || T < t->t0)
+    if (t->active < 0 || T < t->t0) {
+        rfmv_inst_enter(m, tr, -1, 0);                  /* (2026-11-29: nothing sounds: an instrument's locks go) */
         return;
+    }
+    rfmv_inst_check(m, tr);                             /* (.. or the track plays another slot now) */
     clip = SEQ_CLIP(tr, t->active);
-    if (t->pos < 0)
+    if (t->pos < 0) {
         seek(m, tr, T);
-    else if (++t->sub >= t->tps) {                      /* the next step */
+        rfmv_inst_moved(m, tr);
+    } else if (++t->sub >= t->tps) {                    /* the next step */
         int old = t->pos, llo, lhi;
+        rfmv_inst_moved(m, tr);
         if (t->next < 0)
             choose(m, tr);
         t->pos = t->next, t->pass = t->npass, t->fire = t->nfire, t->sub = 0, t->next = -1;
@@ -1100,8 +1120,19 @@ static void track_tick(rfm_move_t *m, int tr, int32_t T)
     }
     if (t->sub == t->tps / 2 && t->next < 0)
         choose(m, tr);
-    if (!rfmv_seq_audible(m, tr))                       /* (muted, or another track soloed) */
+    if (!rfmv_seq_audible(m, tr)) {                     /* (muted, or another track soloed) */
+        rfmv_inst_release(m, tr);
         return;
+    }
+    if (!m->inst.lk_done[tr]) {                         /* (2026-11-29) an instrument's locks: the step entered at its
+                                                         * first note's time (none: the swung grid's), one that does
+                                                         * not play then too (nothing locked) */
+        const int live = t->fire && !rfmv_seq_dead(m, tr, t->pos), ps = t->rsrc >= 0 ? t->rsrc : t->pos;
+        if (t->sub >= (live ? step_at(m, tr, clip, t->pos, ps) : groove_at(m, tr, t->pos, 0))) {
+            m->inst.lk_done[tr] = 1;
+            rfmv_inst_enter(m, tr, live ? clip : -1, ps);
+        }
+    }
     if (t->fire && !rfmv_seq_dead(m, tr, t->pos)) {    /* (0.14.0: a dead fourth step never plays) */
         const int ps = t->rsrc >= 0 ? t->rsrc : t->pos; /* (a repeat: the source's content) */
         const int r = rfmv_seq_lock_get(m, clip, ps, RFM_MOVE_TRIG_RATCHET), nr = r < 2 ? 1 : r;
@@ -1114,8 +1145,11 @@ static void track_tick(rfm_move_t *m, int tr, int32_t T)
             if (nr > 1 && len > t->tps / nr)
                 len = t->tps / nr;
             for (k = 0; k < nr; k++)
-                if (mt + k * t->tps / nr == t->sub && !rec_held(q, clip, n.note))
+                if (mt + k * t->tps / nr == t->sub && !rec_held(q, clip, n.note)) {
+                    rfmv_inst_enter(m, tr, clip, ps);   /* (2026-11-29: its locks before it, whatever was entered
+                                                         * since: the next step's early note) */
                     clip_note(m, tr, n.note, n.vel, len, n.kw);   /* (0.14.0: the track's arp, while on) */
+                }
         }
         q->kit_cok = 0;
         if (t->sub == 0) {
@@ -1132,8 +1166,10 @@ static void track_tick(rfm_move_t *m, int tr, int32_t T)
         for (i = lo; i < hi; i++) {
             const rfm_move_note_t n = q->notes[i];
             const int mt = groove_at(m, tr, t->next, micro_ticks(n.micro, t->tps));
-            if (mt < 0 && t->tps + mt == t->sub && !rec_held(q, clip, n.note))
+            if (mt < 0 && t->tps + mt == t->sub && !rec_held(q, clip, n.note)) {
+                rfmv_inst_enter(m, tr, clip, t->nrsrc >= 0 ? t->nrsrc : t->next);   /* (2026-11-29) */
                 clip_note(m, tr, n.note, n.vel, n.len * t->tps / RFM_MOVE_SEQ_TPS, n.kw);
+            }
         }
         q->kit_cok = 0;
     }
@@ -1709,6 +1745,7 @@ void rfmv_seq_stop(rfm_move_t *m)
 {
     rfm_move_seq_t *q = &m->seq;
     int t, p;
+    rfmv_inst_release(m, -1);                           /* (2026-11-29: the knobs' own values) */
     for (p = 0; p < RFM_MOVE_NPADS; p++)
         if (q->recn[p].on)
             rec_finish(m, p);
@@ -2082,6 +2119,7 @@ void rfm_move_seq_advance(rfm_move_t *m, uint32_t frames, uint32_t rate)
         return;
     rfmv_fwp_ctx(m);                                    /* (0.14.0: a host's load or slot change ends the FM-1 page's
                                                          * lock too) */
+    rfmv_inst_flush(m);                                 /* (2026-11-29: an instrument's knobs, the same way) */
     rfmv_ep_flush(m);                                   /* (0.14.0: the ENGINE knobs' turns since the last call, one SET
                                                          * per parameter, at frame 0) */
     if (q->den_rate != rate) {                          /* a new rate: the progress kept in proportion */
@@ -2125,13 +2163,14 @@ void rfm_move_seq_advance(rfm_move_t *m, uint32_t frames, uint32_t rate)
         else if (!q->ext_stall && (q->playing || q->start_pending)) {
             q->ext_stall = 1;                           /* (0.5.5) EXT: nothing hangs; the position holds until
                                                          * the clocks come back */
-            rfmv_seq_release(m, -1);
+            rfmv_seq_release(m, -1), rfmv_inst_release(m, -1);
         }
     }
     rfmv_seq_ui_poll(m);
     rfmv_pfw_poll(m);                                   /* (0.13.0: a project's firmwares: the time limit, its edits) */
     rfmv_proj_poll(m);
     rfmv_fw_poll(m);                                    /* (0.4.0: the library's FW_LIBRARY, debounced) */
+    rfmv_inst_sync(m);                                  /* (2026-11-29) */
     rfmv_ep_sync(m, 1);                                 /* (0.14.0: the ENGINE page after the host's ep1 calls) */
     rfmv_smp_poll(m);                                   /* (0.15.0, stage 2: the sampler's Trim zoom, timed) */
     rfmv_kit_poll(m);                                   /* (stage 3a: the kit's timed parts) */

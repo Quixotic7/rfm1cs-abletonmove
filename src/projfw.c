@@ -140,6 +140,8 @@ static uint32_t settings_hash(const rfm_move_t *m)
     h = fnv_add(h, m->s.drum, sizeof m->s.drum);
     h = fnv_add(h, &m->s.vel_mode, 1);
     h = fnv_add(h, &m->s.vel_level, 1);
+    if (rfmv_inst_cap(m))                               /* (2026-11-29: an instrument's layout, its track's when saved) */
+        h = fnv_add(h, m->inst.il, sizeof m->inst.il);
     return h | 1;                                       /* (0: not seen yet) */
 }
 static void snapshot(rfm_move_t *m)
@@ -169,6 +171,25 @@ void rfmv_pfw_watch(rfm_move_t *m)
             rfmv_seq_dirty(m);                          /* (a project that is stored: never one made up at start) */
     }
     snapshot(m);
+}
+
+/* (2026-11-29, instr.c) the id a project's load is bringing into a slot (not settled yet), NULL none */
+const char *rfmv_pfw_coming(const rfm_move_t *m, int s)
+{
+    return m->pfw_on && m->seq.proj_pending < 0 && !settled(m->pfw_st[s]) ? m->pfw_want[s] : NULL;
+}
+/* the slot's instrument was taken out (too busy): the slot empty, the open project still wants it, as a missing one */
+void rfmv_pfw_lost(rfm_move_t *m, int s)
+{
+    char id[IDM];
+    snprintf(id, sizeof id, "%s", m->fw.slot_id[s]);
+    rfmv_pfw_watch(m);                                  /* (what the user changed before: an edit as ever) */
+    rfmv_fw_slot_set(m, s, "");
+    if (rfmv_pfw_cap(m)) {
+        snprintf(m->pfw_want[s], IDM, "%s", id);
+        m->pfw_touched = (uint8_t)(m->pfw_touched & ~(1u << s));
+        snapshot(m);
+    }
 }
 
 /* ================================================================ loading a project's firmwares === */
@@ -229,11 +250,14 @@ static void apply(rfm_move_t *m, const uint8_t *part)
             ss->cc[k] = q[6 + k];
         m->s.lock[s] = q[6 + RFM_MOVE_NKNOBS];
     }
+    rfmv_inst_project(m);                               /* (2026-11-29: an instrument's slot: its own layout) */
     memcpy(m->s.drum, part + RFM_MOVE_FW_SLOTS * SB + 1, RFM_MOVE_NPADS);
     m->s.vel_mode = part[RFM_MOVE_FW_SLOTS * SB + 1 + RFM_MOVE_NPADS];
     m->s.vel_level = part[RFM_MOVE_FW_SLOTS * SB + 2 + RFM_MOVE_NPADS];
     if (act < ns && act != f->active)
         rfmv_fw_activate(m, act);                       /* (the slot played: its layout) */
+    else if (rfmv_inst(m, f->active % RFM_MOVE_FW_SLOTS))
+        rfmv_slot_replay(m);                            /* (2026-11-29: an instrument's: always its note layout) */
     else {
         const int t = f->active % RFM_MOVE_FW_SLOTS, nl = m->s.slot[t].lay;
         if (nl != lay_act) {

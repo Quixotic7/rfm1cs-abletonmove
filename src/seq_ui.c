@@ -447,10 +447,58 @@ void rfmv_seq_leave(rfm_move_t *m)
 }
 /* the knob page shown: 0 TRIG, 1 FM-1, (0.14.0) 2 ENGINE, 3..6 the CC banks 1..4 (the bank stored as before: s.bank
  * 0..3) */
-int rfmv_seq_kpage(const rfm_move_t *m) { return m->seq.trig ? 0 : m->seq.fwp ? 1 : m->seq.eng ? 2 : m->s.bank + 3; }
+int rfmv_seq_kpage(const rfm_move_t *m)                 /* (2026-11-29: 16 + p an instrument's page p) */
+{
+    const rfm_move_seq_t *q = &m->seq;
+    return q->trig ? 0 : q->fwp ? 1 : q->eng ? 2 : q->ipg ? KPG_INST + q->ipg - 1 : m->s.bank + 3;
+}
+/* (2026-11-29) the knob pages of the selected track: an instrument's own between TRIG and the banks, no FM-1 and no
+ * ENGINE (nor the FM-1 page while the slot played, whose knobs it has, holds an instrument) */
+static int kpage_ok(const rfm_move_t *m, int pg)
+{
+    const int t = rfmv_inst_target(m, m->seq.sel_track);
+    return pg >= KPG_INST ? t >= 0 && pg - KPG_INST < rfmv_inst_npages(m, t)
+         : pg == 1 ? t < 0 && !rfm_move_inst_slot(m, m->fw.active) : pg == 2 ? t < 0 && rfmv_ep_avail(m) : 1;
+}
+static int kpage_list(const rfm_move_t *m, uint8_t o[KPG_MAX])
+{
+    int n = 0, i;
+    for (i = 0; i < 3; i++)
+        if (kpage_ok(m, i))
+            o[n++] = (uint8_t)i;
+    for (i = 0; i < RFM_MOVE_FX_PAGES && kpage_ok(m, KPG_INST + i); i++)
+        o[n++] = (uint8_t)(KPG_INST + i);
+    for (i = 0; i < RFM_MOVE_NBANKS; i++)
+        o[n++] = (uint8_t)(3 + i);
+    return n;
+}
+void rfmv_kpage_cells2(const rfm_move_t *m, int *n, int *cur)
+{
+    uint8_t o[KPG_MAX];
+    const int pg = rfmv_seq_kpage(m);
+    int i;
+    *n = kpage_list(m, o), *cur = 0;
+    for (i = 0; i < *n; i++)
+        if (o[i] == pg)
+            *cur = i;
+}
 static void kpage_set(rfm_move_t *m, int pg)
 {
     rfm_move_seq_t *q = Q(m);
+    if (rfmv_inst_cap(m) && (pg >= KPG_INST || pg == 1 || pg == 2) && !kpage_ok(m, pg))
+        pg = kpage_ok(m, KPG_INST) ? KPG_INST : pg != 1 && kpage_ok(m, 1) ? 1 : 0;
+    q->ipg = 0;
+    if (pg >= KPG_INST) {
+        if (!rfmv_inst_cap(m))
+            pg = 1;
+        else {
+            if (q->fwp)
+                rfmv_fwp_unlock(m);
+            q->trig = q->fwp = q->eng = q->ep_list = 0;
+            q->ipg = (uint8_t)(pg - KPG_INST + 1);
+            return;
+        }
+    }
     pg = clampi(pg, 0, RFM_MOVE_NBANKS + 2);
     if (pg == 2 && !rfmv_ep_avail(m))
         pg = 1;                                         /* (0.14.0, DESIGN.md 2: a track left on ENGINE whose firmware
@@ -467,6 +515,19 @@ static void kpage_set(rfm_move_t *m, int pg)
     }
 }
 void rfmv_seq_kpage_set(rfm_move_t *m, int pg) { kpage_set(m, pg); }
+/* (2026-11-29) the page shown is not there any more: the one that stands in for it; the track's own page is there
+ * again (its instrument came back): that one */
+void rfmv_kpage_check(rfm_move_t *m)
+{
+    rfm_move_seq_t *q = Q(m);
+    const int pg = rfmv_seq_kpage(m), own = q->kpage[q->sel_track % RFM_MOVE_SEQ_TRACKS];
+    if (!q->in_seq)
+        return;
+    if ((q->ipg || q->fwp || q->eng) && !kpage_ok(m, pg))
+        kpage_set(m, pg);
+    if (own >= KPG_INST && pg != own && kpage_ok(m, own))
+        kpage_set(m, own);
+}
 /* (0.14.0) the ENGINE page's list: open (a layer Back closes, the latest), or closed */
 void rfmv_seq_ep_list(rfm_move_t *m, int open)
 {
@@ -872,7 +933,8 @@ static void page_edit(rfm_move_t *m, int clip, int pg, int del)
         rfmv_seq_note_copy(m, clip, a + n->step, n);
     }
     for (i = 0; i < q->pg_nl; i++)
-        rfmv_seq_lock_set(m, clip, a + q->pg_locks[i].step, q->pg_locks[i].cc, q->pg_locks[i].val);
+        if (rfmv_inst_lock_ok(m, q->pg_locks[i].clip, clip, q->pg_locks[i].cc))
+            rfmv_seq_lock_set(m, clip, a + q->pg_locks[i].step, q->pg_locks[i].cc, q->pg_locks[i].val);
     if (q->pg_kind == 2)
         q->pg_kind = 0;
     ensure_active(m);
@@ -1113,7 +1175,7 @@ void rfmv_seq_step(rfm_move_t *m, int s, int down, uint32_t now)
             }
             if (m->pop == POP_STEP && m->pop_i == s) {  /* its popup (a hold's): the next held step's, or it
                                                          * goes at the release (the owner's: only while held) */
-                if (q->step_first >= 0 && q->step_popped)
+                if (q->step_first >= 0 && q->step_popped && rfmv_inst_page(m) < 0)
                     rfmv_pop(m, POP_STEP, q->step_first);
                 else
                     m->pop = POP_NONE;
@@ -1574,7 +1636,8 @@ void rfmv_seq_ui_poll(rfm_move_t *m)
     if (q->step_first >= 0 && !q->step_popped && m->s.mode == RFM_MOVE_MODE_SEQ && !q->view && !q->projects &&
         rfmv_now_ms(m) - q->step_t[q->step_first] >= RFM_MOVE_SEQ_HOLD_MS) {
         q->step_popped = 1;
-        rfmv_pop(m, POP_STEP, q->step_first);
+        if (rfmv_inst_page(m) < 0)                      /* (2026-11-29: an instrument's page shows the step itself) */
+            rfmv_pop(m, POP_STEP, q->step_first);
     }
     if (q->tstep_held) {                                /* (0.11.0) a held Track's step held long enough: routed or not,
                                                          * now (its release: nothing) */
@@ -1740,9 +1803,9 @@ static int mod_bit(int cc)
 static int held_lock_delete(rfm_move_t *m)
 {
     rfm_move_seq_t *q = Q(m);
-    const int k = q->sk_knob - 1, clip = edit_clip(m), trig = rfmv_seq_trig_on(m);
+    const int k = q->sk_knob - 1, clip = edit_clip(m), trig = rfmv_seq_trig_on(m), ipg = rfmv_inst_page(m) >= 0;
     const char *name = "";
-    char nm[12], w[40];
+    char nm[24], w[48];
     int ids[4], n = 0, s, j, c = 0, lo;
     if (!q->step_held || q->view || q->projects || q->smenu || m->s.mode != RFM_MOVE_MODE_SEQ ||
         (q->mods & (SEQ_M_SHIFT | SEQ_M_COPY | SEQ_M_LOOP)))
@@ -1757,6 +1820,11 @@ static int held_lock_delete(rfm_move_t *m)
         if (k > 6)
             return 0;
         n = rfmv_seq_trig_ids(k, ids, &name);
+    } else if (ipg) {                                   /* (2026-11-29) an instrument's page */
+        n = rfmv_inst_lock_id(m, k, ids, nm, sizeof nm);
+        name = nm;
+        if (!nm[0])
+            return 0;                                   /* (nothing on the knob) */
     } else {
         ids[n++] = m->s.cc[m->s.bank][k];
         snprintf(nm, sizeof nm, "CC %d", ids[0]);
@@ -1775,7 +1843,7 @@ static int held_lock_delete(rfm_move_t *m)
     if (c)
         rfmv_seq_group(m);                              /* (a later turn in this hold: a step of its own) */
     q->step_edit |= q->step_held;                       /* (the steps' release: no toggle) */
-    rfmv_pop(m, trig ? POP_TRIG : POP_CC, k);
+    rfmv_pop(m, trig ? POP_TRIG : ipg ? POP_IPK : POP_CC, k);
     q->lkc_k = (uint8_t)(k + 1), q->lkc_none = (uint8_t)!c, q->lkc_ms = rfmv_now_ms(m) ? rfmv_now_ms(m) : 1;
     if (n == 0)
         snprintf(w, sizeof w, "No lock");
@@ -2923,7 +2991,8 @@ int rfmv_seq_menu_click(rfm_move_t *m)
 
 /* (0.12.x) the knobs do the TRIG page's: on it, or a step held on the FM-1 page (its knobs are the firmware's only
  * while no step is held) */
-int rfmv_seq_trig_on(const rfm_move_t *m) { return m->seq.trig || ((m->seq.fwp || m->seq.eng) && m->seq.step_held); }
+int rfmv_seq_trig_on(const rfm_move_t *m) {   /* (2026-11-29: an instrument's page keeps its own: its locks) */
+    return m->seq.trig || ((m->seq.fwp || m->seq.eng) && m->seq.step_held); }
 
 /* (pages v2: the Kit view's Trig page too) the TRIG page's knob k on the held steps of clip */
 void rfmv_seq_trig_knob(rfm_move_t *m, int clip, int k, int d, uint16_t held)
@@ -2983,6 +3052,11 @@ void rfmv_seq_knob(rfm_move_t *m, int k, int d, uint32_t now)
         rfmv_seq_trig_knob(m, edit_clip(m), k, d, q->step_held);
         if (k <= 6)
             q->step_edit |= q->step_held;
+        return;
+    }
+    if (rfmv_inst_page(m) >= 0) {                       /* (2026-11-29) an instrument's page: its parameter, or (steps
+                                                         * held) that parameter's locks */
+        rfmv_inst_knob(m, k, d);
         return;
     }
     rfmv_pop(m, POP_CC, k);
@@ -3050,7 +3124,7 @@ int rfmv_seq_auto_clear(rfm_move_t *m, int k)
 {
     rfm_move_seq_t *q = Q(m);
     const char *name = "";
-    char nm[12];
+    char nm[24];
     int ids[4], n = 0;
     if (k < 0 || k >= RFM_MOVE_NKNOBS || !(q->mods & SEQ_M_DELETE) || (q->mods & (SEQ_M_SHIFT | SEQ_M_COPY | SEQ_M_LOOP)) ||
         m->s.mode != RFM_MOVE_MODE_SEQ || q->view || q->projects || q->step_held || q->smenu || rfmv_seq_trk_held(m) ||
@@ -3062,6 +3136,11 @@ int rfmv_seq_auto_clear(rfm_move_t *m, int k)
         if (k > 6)
             return 1;                                   /* (knob 8: dark, dead) */
         n = rfmv_seq_trig_ids(k, ids, &name);
+    } else if (rfmv_inst_page(m) >= 0) {                /* (2026-11-29) an instrument's page */
+        n = rfmv_inst_lock_id(m, k, ids, nm, sizeof nm);
+        name = nm;
+        if (!nm[0])
+            return 1;                                   /* (nothing on the knob: dark, dead) */
     } else {
         ids[n++] = m->s.cc[m->s.bank][k];
         snprintf(nm, sizeof nm, "CC %d", ids[0]);
@@ -3200,6 +3279,13 @@ void rfmv_seq_jog(rfm_move_t *m, int d, uint32_t now)
                                                          * as before: 0..3); a detent a page */
         const int dir = d > 0 ? 1 : -1;
         int pg = rfmv_seq_kpage(m), i;
+        if (rfmv_inst_cap(m)) {                         /* (2026-11-29: with an instrument's own pages) */
+            uint8_t o[KPG_MAX];
+            int n, cur;
+            rfmv_kpage_cells2(m, &n, &cur);
+            kpage_list(m, o);
+            pg = o[clampi(cur + d, 0, n - 1)];
+        } else
         for (i = 0; i < (d > 0 ? d : -d); i++) {
             pg = clampi(pg + dir, 0, RFM_MOVE_NBANKS + 2);
             if (pg == 2 && !rfmv_ep_avail(m))
@@ -3207,7 +3293,12 @@ void rfmv_seq_jog(rfm_move_t *m, int d, uint32_t now)
         }
         kpage_set(m, pg);
         q->kpage[q->sel_track] = (uint8_t)rfmv_seq_kpage(m);   /* (0.14.0: the track's, kept) */
-        if (!q->eng)
+        if (q->ipg) {                                   /* (2026-11-29: the page is its own name) */
+            char w[96];
+            m->pop = POP_NONE;
+            rfmv_inst_page_words(m, w, sizeof w);
+            rfmv_say_text(m, w);
+        } else if (!q->eng)
             rfmv_pop(m, POP_BANK, 0);                   /* (ENGINE: its own arrival, rfmv_ep_sync) */
     }
 }
@@ -4847,6 +4938,7 @@ void rfmv_seq_screen(const rfm_move_t *m, mr_canvas_t *cv)
                 held_icon(cv, hi == 1 ? IC_CUT : IC_COPY, RFM_MOVE_SV_COLS * 16 + 3, 4 + r * 15 + 1);
     } else if (rfmv_kit_screen(m, cv)) {             /* (stage 3a) the Kit view */
     } else if (rfmv_loop_screen(m, cv)) {            /* (looper stage 1) the Looper view */
+    } else if (!hi && rfmv_inst_screen(m, cv)) {     /* (2026-11-29) an instrument's knob page */
     } else if (!(rfmv_ep_list_shown(m) && rfmv_ep_list_screen(m, cv))) {   /* (0.14.0: the ENGINE page's list) */
         track_screen(m, cv);
         if (hi)                                         /* (the roll's top right) */

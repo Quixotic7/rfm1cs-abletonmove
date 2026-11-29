@@ -789,7 +789,9 @@ void rfmv_ep_leds(const rfm_move_t *m, rgb_t c[L_WHITE0])
 void rfmv_kpage_cells(const rfm_move_t *m, int *n, int *cur)
 {
     const int pg = rfmv_seq_kpage(m);
-    if (m->seq.eng || rfmv_ep_avail(m))
+    if (rfmv_inst_cap(m))
+        rfmv_kpage_cells2(m, n, cur);                   /* (2026-11-29: with an instrument's own pages) */
+    else if (m->seq.eng || rfmv_ep_avail(m))
         *n = RFM_MOVE_NBANKS + 3, *cur = pg;
     else
         *n = RFM_MOVE_NBANKS + 2, *cur = pg >= 3 ? pg - 1 : pg;

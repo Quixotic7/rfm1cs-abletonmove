@@ -157,6 +157,7 @@ static void asc(const char *s, char *o, int cap)
             o[n++] = *s;
     o[n] = 0;
 }
+void rfmv_asc(const char *s, char *o, int cap) { asc(s, o, cap); }   /* (2026-11-29, instr.c) */
 static void cut(char *s, int n)                         /* s.slice(0, n) */
 {
     if (n >= 0 && (int)strlen(s) > n)
@@ -249,6 +250,20 @@ static int status(const rfm_move_t *m, int i)
         return ST_NEW;
     return e->version && strcmp(e->installed, e->version) ? ST_UPDATE : ST_OK;
 }
+/* (2026-11-29, the owner's: "use a click of the jogwheel to switch the layout between loading firmwares or loading
+ * schwung instruments") the list shown: 0 Firmwares, 1 Instruments. An entry is in one or the other (without the
+ * capability an instrument's is in neither) */
+static int is_inst(const rfm_move_t *m, int i) { const rfm_move_fw_t *e = ent(m, i); return e && e->inst; }
+static int ilist(const rfm_move_t *m) { return rfmv_inst_cap(m) && m->fw.lst && !m->fw.catalog; }
+static int mine(const rfm_move_t *m, int i) { return is_inst(m, i) ? ilist(m) : !ilist(m); }
+static int has_inst(const rfm_move_t *m)
+{
+    int i;
+    for (i = 0; rfmv_inst_cap(m) && i < m->fw.n; i++)
+        if (is_inst(m, i) && installed(m, i))
+            return 1;
+    return 0;
+}
 static int find_id(const rfm_move_t *m, const char *id)
 {
     int i;
@@ -321,12 +336,29 @@ static int is_fav(const rfm_move_t *m, int fw) { return fav_pos(m, rec_of(m, fw)
 /* Favorites (0) or All (1) as shown: All while there are no favourites (on entering the view or a firmware track,
  * or the last one removed) until step 1 / 2 is pressed; the setting keeps the user's choice (0.4.1) */
 static int scope(const rfm_move_t *m) { return m->s.fw_scope == 1 || m->fw.all_auto; }
+static int no_fav(const rfm_move_t *m)                  /* the list shown has no favourites (with one list: none) */
+{
+    int k;
+    for (k = 0; rfmv_inst_cap(m) && k < m->fw.nfav; k++) {
+        const int fw = m->fw.rec[m->fw.fav[k]].fw;
+        if (fw >= 0 ? mine(m, fw) : !rfmv_inst_id(m, m->fw.rec[m->fw.fav[k]].id) == !ilist(m))
+            return 0;                                   /* (one that is not installed counts too, as before) */
+    }
+    return rfmv_inst_cap(m) || !m->fw.nfav;
+}
 static int color(const rfm_move_t *m, int fw)           /* palette index 0..15 */
 {
+    static const uint8_t ICOL[8] = { 0, 2, 4, 5, 7, 9, 10, 14 };   /* (2026-11-29) the instruments' in turn */
     const int r = rec_of(m, fw);
     const rfm_move_fw_t *e = ent(m, fw);
     if (r >= 0 && m->fw.rec[r].color)
         return m->fw.rec[r].color - 1;
+    if (e && e->inst) {
+        int i, n = 0;
+        for (i = 0; i < fw; i++)
+            n += m->fw.list[i].inst != 0;
+        return ICOL[n & 7];
+    }
     return e && e->cat < 5 ? CATCOL[e->cat] : 14;
 }
 static int has_tag_r(const rfm_move_t *m, int fw, int r, int step);
@@ -389,7 +421,9 @@ static void showing(const rfm_move_t *m, char *o, int cap)
                                     : c == 2 ? "not installed" : "");
     } else
         snprintf(q, sizeof q, "%s", scope(m) ? "installed" : "favorites");
-    if (n && q[0])
+    if (ilist(m))
+        snprintf(o, (size_t)cap, "Showing: %s", scope(m) ? "all instruments" : "favorites");
+    else if (n && q[0])
         snprintf(o, (size_t)cap, "Showing: %s, %s", cats, q);
     else if (n)
         snprintf(o, (size_t)cap, "Showing: %s", cats);
@@ -418,8 +452,10 @@ static int has_tag_r(const rfm_move_t *m, int fw, int r, int step)
 }
 static int passes(const rfm_move_t *m, int fw)
 {
-    const uint16_t fl = m->s.fw_filter;
+    const uint16_t fl = ilist(m) ? 0 : m->s.fw_filter;  /* (2026-11-29: the categories and tags are the firmwares') */
     int s, r;
+    if (!mine(m, fw))
+        return 0;                                       /* (the other list's) */
     if (m->fw.catalog && m->s.fw_cat_scope) {
         const int st = status(m, fw);
         if (!(((m->s.fw_cat_scope & 1) && st == ST_UPDATE) || ((m->s.fw_cat_scope & 2) && st == ST_NEW)))
@@ -545,6 +581,8 @@ static int page_param(const rfm_move_fx_module_t *md, int pg, int k)   /* knob k
     p = host_pages(md) ? md->pages[pg].knob[k] : pg * RFM_MOVE_FX_KNOBS + k;
     return p >= 0 && p < nparams(md) ? p : -1;
 }
+int rfmv_fx_npages(const rfm_move_fx_module_t *md) { return npages(md); }   /* (2026-11-29, instr.c: an instrument's) */
+int rfmv_fx_page_param(const rfm_move_fx_module_t *md, int pg, int k) { return page_param(md, pg, k); }
 static uint8_t param_def(const rfm_move_fx_param_t *pa)
 {
     return pa->nwords > 0 ? (uint8_t)clampi(pa->def, 0, pa->nwords - 1) : (uint8_t)clampi(pa->def, 0, 127);
@@ -627,7 +665,7 @@ void rfmv_fw_init(rfm_move_t *m)
     int s;
     memset(f, 0, sizeof *f);
     f->voices = 1, f->caps = RFM_MOVE_CAPS_ALL;
-    f->sel = -1, f->cap_step = -1, f->browse = -1, f->busy_fw = -1, f->busy_slot = -1;
+    f->sel = f->sel2 = -1, f->cap_step = -1, f->browse = -1, f->busy_fw = -1, f->busy_slot = -1;
     for (s = 0; s < RFM_MOVE_FW_SLOTS; s++)
         f->slot_fw[s] = -1, f->level[s] = 100, f->st_cur[s] = -1;
     f->track = 3;
@@ -675,6 +713,8 @@ void rfm_move_fw_list(rfm_move_t *m, rfm_move_fw_t *entries, int n)
     f->host = 1;
     resolve(m);
     f->sel = -1, f->jog = 0;
+    f->sel2 = -1;
+    f->lst = (uint8_t)(m->s.fw_inst && has_inst(m));    /* (2026-11-29: the list used last, while there is one) */
     if (f->busy_kind && (f->busy_fw = (int16_t)find_id(m, f->busy_id)) < 0)
         f->busy_kind = BUSY_NONE;                       /* (a load or download under way: kept by its id) */
 }
@@ -702,6 +742,7 @@ void rfm_move_fw_slots(rfm_move_t *m, const char *const ids[RFM_MOVE_FW_SLOTS])
     }
     if (any)
         lib_changed(m);
+    rfmv_inst_sync(m);                                  /* (2026-11-29: an instrument's slot now, or no more) */
     rfmv_say_check(m);
 }
 static void fw_progress(rfm_move_t *m, const char *id, int pct)
@@ -734,6 +775,7 @@ static void fw_progress(rfm_move_t *m, const char *id, int pct)
 void rfm_move_fw_progress(rfm_move_t *m, const char *id, int pct)
 {
     fw_progress(m, id, pct);
+    rfmv_inst_sync(m);
     rfmv_say_check(m);
 }
 void rfm_move_fw_voices(rfm_move_t *m, int n) { m->fw.voices = (uint8_t)clampi(n, 1, nslots(m)); }
@@ -744,7 +786,7 @@ void rfm_move_fw_caps(rfm_move_t *m, int caps)
     const int smp = rfmv_smp_cap(m);
     const int kit = rfmv_kit_cap(m), loop = rfmv_loop_cap(m);
     f->caps = (uint8_t)(caps & (RFM_MOVE_CAPS_ALL | RFM_MOVE_CAP_PROJFW | RFM_MOVE_CAP_SAMPLER | RFM_MOVE_CAP_KIT | RFM_MOVE_CAP_EXIT |
-                                RFM_MOVE_CAP_LOOPER));
+                                RFM_MOVE_CAP_LOOPER | RFM_MOVE_CAP_INST));
                                                         /* (0.13.0: PROJFW; 0.15.0: SAMPLER; stage 3a: KIT) */
     rfmv_smp_caps(m, smp);
     rfmv_kit_caps(m, kit);
@@ -763,6 +805,8 @@ void rfm_move_fw_caps(rfm_move_t *m, int caps)
     }
     if (!(f->caps & RFM_MOVE_CAP_FX))
         f->fx = 0, f->browse = -1, f->fx_pages = 0;
+    f->lst = (uint8_t)(m->s.fw_inst && has_inst(m));    /* (2026-11-29) */
+    rfmv_inst_sync(m);
 }
 int rfm_move_fw_caps_get(const rfm_move_t *m) { return m->fw.caps; }
 int rfm_move_fw_active(const rfm_move_t *m) { return m->fw.active; }
@@ -1138,7 +1182,7 @@ static int desc_rows(const rfm_move_t *m, int fw, char out[][LW], int skip, int 
             d[n++] = *t;
     d[n] = 0;
     if (!n)
-        snprintf(d, sizeof d, "No description in the catalog.");
+        snprintf(d, sizeof d, "%s", is_inst(m, fw) ? "No description." : "No description in the catalog.");
     return wrap(d, 20, out, skip, cap);
 }
 static int max_jog(const rfm_move_t *m, int fw)
@@ -1159,7 +1203,8 @@ void rfmv_fw_enter(rfm_move_t *m)
     f->track = (uint8_t)(f->host ? (m->s.fw_track == 3 ? 3 : f->active) : 3);
     f->catalog = 0, f->sel = -1, f->jog = 0, f->capture = 0, f->cap_step = -1, f->states = 0, f->smods = 0;
     f->fx = f->host && has_fx(m) && m->s.fw_fx, f->browse = -1;     /* (0.4.5: FX setup again if it was left showing) */
-    f->all_auto = !f->nfav;                             /* (no favourites: All) */
+    f->lst = (uint8_t)(m->s.fw_inst && has_inst(m)), f->sel2 = -1;   /* (2026-11-29: the list used last) */
+    f->all_auto = (uint8_t)no_fav(m);                   /* (no favourites: All) */
     f->hold_step = 0;
     pop_clear(m);
     if (f->track < 3 && m->pop == POP_MODE)
@@ -1199,7 +1244,7 @@ static void show_track(rfm_move_t *m, int t)
         rfmv_changed(m);
     }
     f->sel = -1, f->jog = 0, f->capture = 0, f->cap_step = -1, f->catalog = 0, f->states = 0, f->smods = 0;
-    f->all_auto = !f->nfav;
+    f->all_auto = (uint8_t)no_fav(m);
     pop(m, FP_TRACK, t, 0);
 }
 static void set_level(rfm_move_t *m, int t, int d)
@@ -1317,7 +1362,7 @@ static void fav_toggle(rfm_move_t *m, int fw)
     if (k >= 0) {
         memmove(&f->fav[k], &f->fav[k + 1], (size_t)(f->nfav - k - 1) * sizeof f->fav[0]);
         f->nfav--;
-        if (!f->nfav)
+        if (no_fav(m))
             f->all_auto = 1;                            /* (the last one gone: All) */
     } else
         f->fav[f->nfav++] = (uint16_t)r;
@@ -1385,10 +1430,32 @@ static void open_fx(rfm_move_t *m)
     f->fx = 1, f->browse = -1, f->capture = 0, f->states = 0, f->smods = 0, f->fx_pages = 0;
     pop(m, FP_RPAGE, fx_page(m), 0);
 }
+/* (2026-11-29, the owner's) nothing selected: the jog's click is the other list, at once, its name a second; kept (the
+ * settings). Each list keeps its own bank and selection while the browser is open */
+static void list_switch(rfm_move_t *m)
+{
+    rfm_move_fw_state_t *f = F(m);
+    uint8_t b[2];
+    const int16_t s = f->sel;
+    if (f->catalog || f->states || f->capture || f->busy_kind || (!f->lst && !has_inst(m)) || !rfmv_inst_cap(m))
+        return;
+    memcpy(b, f->bank, sizeof b), memcpy(f->bank, f->bank2, sizeof b), memcpy(f->bank2, b, sizeof b);
+    f->sel = f->sel2, f->sel2 = s, f->jog = 0;
+    f->lst = !f->lst;
+    f->hold_step = 0, m->fw_tap_cell = 0, m->fwr_ms = 0, f->list_acc = 0;
+    f->all_auto = (uint8_t)no_fav(m);
+    if (m->s.fw_inst != f->lst) {
+        m->s.fw_inst = f->lst;
+        rfmv_changed(m);
+    }
+    pop(m, FP_LIST, f->lst, 0);
+}
 static void fw_jog_press(rfm_move_t *m)
 {
     rfm_move_fw_state_t *f = F(m);
     const int fw = f->sel;
+    if (fw < 0)
+        list_switch(m);
     if (fw < 0 || f->busy_kind || f->states)
         return;
     pop_clear(m);
@@ -1411,7 +1478,7 @@ load:
 /* (0.6.9) favourites reordered: knob 2 in the Favorites list (no filter: every one listed) moves the selected one */
 static int fav_order_on(const rfm_move_t *m)
 {
-    return !m->fw.catalog && !scope(m) && !m->s.fw_filter && !m->fw.states && !m->fw.capture;
+    return !m->fw.catalog && !scope(m) && (!m->s.fw_filter || ilist(m)) && !m->fw.states && !m->fw.capture;
 }
 /* the listed favourites' places in fav[] (installed ones; others kept where they are), n */
 static int fav_listed(const rfm_move_t *m, int *at)
@@ -1501,6 +1568,11 @@ static void fw_input(rfm_move_t *m, const mr_event_t *ev)
         const int s = ev->index + 1;
         if (f->states || s < 1 || s > 16)
             return;
+        if (ilist(m) && s > 2 && s != RND_STEP) {       /* (2026-11-29: the categories, the tags and Fantasy are the
+                                                         * firmwares': dark, dead) */
+            f->steps_down = (uint16_t)(f->steps_down & ~(1u << (s - 1)));
+            return;
+        }
         f->steps_down = (uint16_t)(ev->value ? f->steps_down | 1u << (s - 1) : f->steps_down & ~(1u << (s - 1)));
         if (!ev->value) {                               /* (0.4.2) a filter step let go: a tap toggles, a hold did not */
             if (f->hold_step != s)
@@ -1535,7 +1607,7 @@ static void fw_input(rfm_move_t *m, const mr_event_t *ev)
     case MR_EV_BUTTON: {
         const int cc = ev->index, down = ev->value != 0;
         if (cc == MR_CC_CAPTURE) {
-            if (down && fw >= 0 && !f->catalog && !f->states)
+            if (down && fw >= 0 && !f->catalog && !f->states && !ilist(m))
                 f->capture = 1, f->cap_step = -1;
             else if (!down)
                 f->capture = 0, f->cap_step = -1;
@@ -1574,7 +1646,7 @@ static void fw_input(rfm_move_t *m, const mr_event_t *ev)
                 fav_toggle(m, fw);
             return;
         case MR_CC_MUTE:
-            if (f->states)
+            if (f->states || ilist(m))                  /* (2026-11-29: the catalog is the firmwares') */
                 return;
             f->catalog = (uint8_t)!f->catalog, f->sel = -1, f->jog = 0, f->capture = 0;
             if (f->catalog)
@@ -2514,6 +2586,10 @@ void rfmv_fw_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t w[13])
     }
     for (i = 1; i <= 16; i++) {
         rgb_t v = OFF;
+        if (ilist(m) && i > 2 && i != RND_STEP) {
+            c[L_STEP0 + i - 1] = OFF;
+            continue;
+        }
         if (f->capture && fw >= 0) {
             if (i >= CAT0)
                 v = has_tag(m, fw, i) ? (i < CAT0 + 5 ? PAL[CATCOL[i - CAT0]] : i == VIRT_STEP ? VIRTCOL : WHITE)
@@ -2534,8 +2610,8 @@ void rfmv_fw_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t w[13])
         c[L_STEP0 + i - 1] = v;
     }
     c[L_SAMPLE] = fw >= 0 && !f->catalog ? lit(FAVCOL, is_fav(m, fw) ? 256 : A(0.2)) : OFF;
-    w[W_CAPTURE] = fw >= 0 && !f->catalog ? (f->capture ? 127 : wl(A(0.2))) : 0;
-    w[W_MUTE] = f->catalog ? 127 : wl(A(0.2));
+    w[W_CAPTURE] = fw >= 0 && !f->catalog && !ilist(m) ? (f->capture ? 127 : wl(A(0.2))) : 0;
+    w[W_MUTE] = ilist(m) ? 0 : f->catalog ? 127 : wl(A(0.2));
     w[W_DELETE] = !f->catalog && slot_loaded(m, t) ? wl(A(0.3)) : 0;
     w[W_LOOP] = !f->catalog && slot_loaded(m, t) ? wl(A(0.2)) : 0;
     w[W_SHIFT] = wl(A(0.2)), w[W_BACK] = wl(A(0.35)), w[W_MENU] = wl(A(0.2));
@@ -2612,6 +2688,7 @@ static void scope_title(const rfm_move_t *m, char *o, int cap)
     snprintf(o, (size_t)cap, "%s", m->fw.catalog ? "Catalog" : !scope(m) ? "Favorites" : "All");
 }
 
+static void inst_selected(B *g, const rfm_move_t *m, int fw);
 /* the name view, the colour popup, the description (a firmware selected) */
 static void selected(B *g, const rfm_move_t *m, int fw)
 {
@@ -2619,6 +2696,10 @@ static void selected(B *g, const rfm_move_t *m, int fw)
     const rfm_move_fw_t *e = ent(m, fw);
     char nm[64], l[5][LW], v[16], t[32];
     int nl, sc, i;
+    if (f->jog == 0 && is_inst(m, fw) && !pop_up(m, FP_COLOR)) {
+        inst_selected(g, m, fw);                        /* (2026-11-29, the mock-up's 4) */
+        return;
+    }
     if (f->jog == 0 || pop_up(m, FP_COLOR)) {
         thumb(g, m, fw, 64);
         if (is_virt(m, fw))
@@ -2741,6 +2822,50 @@ static void tagging(B *g, const rfm_move_t *m, int fw)
     hline(g, 16, 47, 40, 1);
 }
 
+/* (2026-11-29, the approved mock-ups: AbletonMove/instruments-design-r1) the list's name and its place of the two */
+static void list_screen(B *g, int at)
+{
+    const char *const n = at ? "Instruments" : "Firmwares";
+    int k;
+    ctext(g, 22, n, 2);
+    for (k = 0; k < 2; k++)
+        fill(g, 34 + k * 32, k == at ? 57 : 59, 28, k == at ? 5 : 2, 1);
+}
+/* an instrument's two letters: its own (module.json's), else its name's */
+static void abbr_of(const rfm_move_t *m, int id, char o[3])
+{
+    const rfm_move_fw_t *e = ent(m, id);
+    char a[16];
+    asc(e && e->inst && e->abbrev ? e->abbrev : "", a, sizeof a);
+    if (a[0])
+        a[2] = 0, snprintf(o, 3, "%s", a);
+    else
+        abbr(ename(m, id), o);
+}
+/* an instrument selected: its name, a framed wave, its description, "Instrument 0.5.1" (a favourite: a heart) */
+static void inst_selected(B *g, const rfm_move_t *m, int fw)
+{
+    static const uint8_t WAVE[7][2] = { { 0, 2 }, { 1, 1 }, { 2, 0 }, { 3, 2 }, { 4, 4 }, { 5, 3 }, { 6, 2 } };
+    const rfm_move_fw_t *e = ent(m, fw);
+    char nm[64], rows[3][LW], v[16], t[40];
+    int i, n;
+    asc(ename(m, fw), nm, sizeof nm);
+    if (tw(nm, 2) <= 110)
+        text(g, 0, 0, nm, 2, 1);
+    else
+        cut(nm, 18), text(g, 0, 3, nm, 1, 1);
+    rect(g, 112, 0, 16, 13);
+    for (i = 0; i < 7; i++)
+        px(g, 117 + WAVE[i][0], 4 + WAVE[i][1], 1);
+    n = wrap(e && e->desc ? e->desc : "", 21, rows, 0, 3);
+    for (i = 0; i < n && i < 3; i++)
+        text(g, 0, 22 + i * 10, rows[i], 1, 1);
+    ver_cut(e && e->version ? e->version : "", 8, v, sizeof v);
+    snprintf(t, sizeof t, "Instrument %s", v);
+    text(g, 0, 56, t, 1, 1);
+    if (is_fav(m, fw))
+        icon(g, 121, 58, HEART, 5);
+}
 static void rest(B *g, const rfm_move_t *m)             /* the bank: 8 x 4 cells of 16 x 16, two letters each */
 {
     const rfm_move_fw_state_t *f = &m->fw;
@@ -2748,6 +2873,8 @@ static void rest(B *g, const rfm_move_t *m)             /* the bank: 8 x 4 cells
     if (!bank_ids(m, ids)) {
         if (!f->catalog && !scope(m) && !m->s.fw_filter)
             ctext(g, 12, f->n ? "None yet" : "Empty", 2), ctext(g, 38, f->n ? "Sampling adds one" : "no firmwares listed", 1);
+        else if (ilist(m))                              /* (2026-11-29: the filter is the firmwares') */
+            ctext(g, 22, scope(m) ? "Empty" : "None yet", 2);
         else
             ctext(g, 12, "Nothing", 2), ctext(g, 38, "matches the filter", 1);
         return;
@@ -2759,7 +2886,7 @@ static void rest(B *g, const rfm_move_t *m)             /* the bank: 8 x 4 cells
             fill(g, x + 7, y + 7, 2, 2, 1);
             continue;
         }
-        abbr(ename(m, id), ab);
+        abbr_of(m, id, ab);
         if (!f->catalog && track_of(m, id) == f->track) {
             fill(g, x, y, 16, 16, 1);
             text(g, x + 3, y + 5, ab, 1, 0);
@@ -3229,7 +3356,7 @@ static void filter_pop(B *g, const rfm_move_t *m, int step)
     for (n = 0; n < k; n++)
         ctext(g, 32 + n * 9, rows[n], 1);
     n = list_len(m);
-    plural(t, sizeof t, n, "firmware");
+    plural(t, sizeof t, n, ilist(m) ? "instrument" : "firmware");
     ctext(g, 52, t, 1);
     strip(g, nbanks_n(n), 0);
 }
@@ -3296,7 +3423,8 @@ static int cover_popup(B *g, const rfm_move_t *m)
     if (pop_up(m, FP_CATALOG)) {
         int u = 0, n = 0, i;
         for (i = 0; i < f->n; i++)
-            u += status(m, i) == ST_UPDATE, n += status(m, i) == ST_NEW;
+            if (!is_inst(m, i))
+                u += status(m, i) == ST_UPDATE, n += status(m, i) == ST_NEW;
         ctext(g, 12, "Catalog", 2);
         plural(nm, sizeof nm, u, "update");
         snprintf(t, sizeof t, "%s, %d new", nm, n);
@@ -3330,6 +3458,10 @@ static void fw_screen(B *g, const rfm_move_t *m)
             ctext(g, 8, verb, 2), name_cut(m, f->busy_fw, 21, nm, sizeof nm), ctext(g, 32, nm, 1);
         rect(g, 13, 50, 102, 6);
         fill(g, 14, 51, f->busy_pct, 4, 1);
+        return;
+    }
+    if (pop_up(m, FP_LIST)) {
+        list_screen(g, f->pop_a);
         return;
     }
     if (pop_up(m, FP_LOADED)) {
@@ -3520,6 +3652,8 @@ int rfmv_fw_step_icons(const rfm_move_t *m, uint8_t icon[16])
             on = f->catalog ? (m->s.fw_cat_scope & i) != 0 : scope(m) == i - 1;
         else if (i == RND_STEP)
             on = 1;                                     /* (0.14.0: Random, a function: lit while the browser is) */
+        else if (ilist(m))
+            on = 0;                                     /* (2026-11-29) */
         else
             on = tag_defined(m, i) && (m->s.fw_filter >> (i - 1) & 1);
         icon[i - 1] = (uint8_t)(on ? 127 : 0);
@@ -3531,8 +3665,8 @@ int rfmv_fw_pick_installed(rfm_move_t *m, char ids[RFM_MOVE_FW_SLOTS][RFM_MOVE_F
 {
     int pool[256], n = 0, i, k;
     for (i = 0; i < m->fw.n && n < 256; i++)
-        if (installed(m, i) && ent(m, i)->id && ent(m, i)->id[0])
-            pool[n++] = i;
+        if (installed(m, i) && !is_inst(m, i) && ent(m, i)->id && ent(m, i)->id[0])
+            pool[n++] = i;                              /* (2026-11-29: "random firmwares": no instruments) */
     for (k = 0; k < RFM_MOVE_FW_SLOTS; k++) {
         ids[k][0] = 0;
         if (k < n) {
@@ -3941,6 +4075,10 @@ int rfmv_fw_say_pop(const rfm_move_t *m, char *o, int cap)
                      f->busy_pct / 25 * 25);
         return 1;
     }
+    if (pop_up(m, FP_LIST)) {                           /* (2026-11-29) the other list */
+        snprintf(o, (size_t)cap, "%s", f->pop_a ? "Instruments" : "Firmwares");
+        return 1;
+    }
     if (pop_up(m, FP_LOADED)) {
         asc(ename(m, f->pop_a), nm, sizeof nm);
         if (f->pop_b == 10) {
@@ -3973,7 +4111,7 @@ int rfmv_fw_say_pop(const rfm_move_t *m, char *o, int cap)
         if (step == 1 || step == 2) {
             step_name(m, step, nm, sizeof nm);
             if (!f->catalog)
-                snprintf(o, (size_t)cap, "%s", step == 1 ? "Favorites" : "All firmwares");
+                snprintf(o, (size_t)cap, "%s", step == 1 ? "Favorites" : ilist(m) ? "All instruments" : "All firmwares");
             else
                 snprintf(o, (size_t)cap, "%s%s", nm, step_on(m, step) ? "" : " off");
         } else if (step >= CAT0 && step <= 16) {

@@ -81,6 +81,9 @@ int rfm_move_project_save(rfm_move_t *m, uint8_t *out, uint32_t cap)
     memset(p, 0, HDR);
     memcpy(p, "RMSQ", 4);
     p[4] = RFM_MOVE_PROJECT_VERSION, p[5] = 1;         /* (p[5] bit 0, 0.5.5: the clock byte is a choice) */
+    if (rfmv_inst_cap(m) || q->ilk)                     /* (2026-11-29, bit 1: its locks 136..251 on tracks 1..12 are
+                                                         * instruments'; no reader checks the other bits) */
+        p[5] |= 2;
     w16(p + 6, q->bpm10);
     p[8] = q->clock_mode, p[9] = m->s.vel_mode == RFM_MOVE_VEL_FIXED,   /* (was the project's Full Velocity; now a setting) */
     p[10] = q->sel_track;
@@ -340,6 +343,7 @@ static int parse(const uint8_t *b, uint32_t n, rfm_move_seq_t *q)
     if (!q)
         return 0;
     q->bpm10 = (uint16_t)r16(b + 6), q->clock_mode = b[8], q->sel_track = b[10];
+    q->ilk = b[5] >> 1 & 1;                             /* (2026-11-29) */
     if (q->clock_mode == RFM_MOVE_CLOCK_AUTO && !(b[5] & 1))
         q->clock_mode = RFM_MOVE_CLOCK_INTERNAL;        /* (0.5.5: AUTO was only the default then; its own clock) */
     q->rec_mode = b[13], q->rec_style = b[14], q->color = b[18];
@@ -528,6 +532,7 @@ int rfm_move_project_load(rfm_move_t *m, int slot, const uint8_t *b, uint32_t n)
     if (b && n) {
         int c;
         parse(b, n, q);
+        rfmv_inst_loaded(m);                            /* (2026-11-29: 136..251 that are no instrument's) */
         q->proj_used |= 1u << slot;
         for (c = 0; c < RFM_MOVE_SEQ_CLIPS; c++)        /* (0.10.0, the owner's review) clips with no notes or locks
                                                          * (before 0.10.0 every press on an empty session slot made

@@ -205,8 +205,9 @@ uint32_t rfm_move_save(const rfm_move_settings_t *s, uint8_t o[RFM_MOVE_SETTINGS
     *p++ = s->fw_track, *p++ = s->fw_scope, *p++ = (uint8_t)(s->fw_filter & 0xFF), *p++ = (uint8_t)(s->fw_filter >> 8);
     *p++ = s->fw_cat_scope, *p++ = (uint8_t)(s->fx_page | (s->fw_fx ? 0x80 : 0));   /* (version 4; 0.4.5: FX setup's
                                                          * memory in bit 7) */
-    *p++ = (uint8_t)(s->pop_half | (s->fw_play ? 2 : 0) | (s->low_top ? 4 : 0));   /* (version 5; 0.14.0: FW Play in
-                                                         * bit 1; 2026-11-29: Low Octave in bit 2) */
+    *p++ = (uint8_t)(s->pop_half | (s->fw_play ? 2 : 0) | (s->low_top ? 4 : 0) | (s->fw_inst ? 8 : 0));   /* (version 5; 0.14.0: FW Play in
+                                                         * bit 1; 2026-11-29: Low Octave in bit 2, the browser's
+                                                         * list in bit 3) */
     *p++ = s->speech;                                   /* (version 6) */
     {                                                   /* (version 7, 0.8.0) the slots, then the locks */
         int i;
@@ -279,7 +280,8 @@ int rfm_move_load(rfm_move_settings_t *s, const uint8_t *b, uint32_t n)
         s->fw_fx = p[8] >> 7;
     }
     if (b[3] >= 5)                                      /* (0.5.9; older: the whole screen, the default) */
-        s->pop_half = p[9] & 1, s->fw_play = p[9] >> 1 & 1, s->low_top = p[9] >> 2 & 1;   /* (FW Play, Low Octave) */
+        s->pop_half = p[9] & 1, s->fw_play = p[9] >> 1 & 1, s->low_top = p[9] >> 2 & 1,   /* (FW Play, Low Octave) */
+        s->fw_inst = p[9] >> 3 & 1;                     /* (2026-11-29) */
     if (b[3] >= 6)                                      /* (0.6.12; older: not chosen, the host's default) */
         s->speech = p[10] <= 3 ? p[10] : 0;
     if (s->mode == RFM_MOVE_MODE_CONTROL)
@@ -542,14 +544,14 @@ static int in_layouts(const rfm_move_t *m) { return m->s.mode != RFM_MOVE_MODE_S
 void rfmv_slot_push(rfm_move_t *m)                      /* the mirror into the active slot's record */
 {
     rfm_move_slotset_t *ss = &m->s.slot[act_slot(m)];
-    if (m->s.mode == RFM_MOVE_MODE_SEQ && m->seq.in_seq && ss->lay >= RFM_MOVE_LAY_SCALE &&
+    if (m->s.mode == RFM_MOVE_MODE_SEQ && m->seq.in_seq && rfmv_lay(m, act_slot(m)) >= RFM_MOVE_LAY_SCALE &&
         m->seq.sel_track == m->s.lock[act_slot(m)])
-        ss->lay = (uint8_t)(RFM_MOVE_LAY_SCALE + (m->s.layout & 3));   /* (0.9.0: its track's layout, the slot's) */
+        rfmv_lay_put(m, act_slot(m), RFM_MOVE_LAY_SCALE + (m->s.layout & 3));   /* (0.9.0: its track's layout, the slot's) */
     if (!in_layouts(m))
         return;
     ss->scale = m->s.scale, ss->root = m->s.root, ss->channel = m->s.channel, ss->octave = m->s.octave;
-    if (ss->lay >= RFM_MOVE_LAY_SCALE)
-        ss->lay = (uint8_t)(RFM_MOVE_LAY_SCALE + (m->s.layout & 3));   /* (Shift + step 8's Layout menu) */
+    if (rfmv_lay(m, act_slot(m)) >= RFM_MOVE_LAY_SCALE)
+        rfmv_lay_put(m, act_slot(m), RFM_MOVE_LAY_SCALE + (m->s.layout & 3));   /* (Shift + step 8's Layout menu) */
 }
 void rfmv_slot_pull(rfm_move_t *m)                      /* the active slot's record into the mirror */
 {
@@ -557,12 +559,12 @@ void rfmv_slot_pull(rfm_move_t *m)                      /* the active slot's rec
     if (!in_layouts(m))
         return;
     m->s.scale = ss->scale, m->s.root = ss->root, m->s.channel = ss->channel, m->s.octave = ss->octave;
-    if (ss->lay >= RFM_MOVE_LAY_SCALE)
-        m->s.layout = (uint8_t)(ss->lay - RFM_MOVE_LAY_SCALE);
+    if (rfmv_lay(m, act_slot(m)) >= RFM_MOVE_LAY_SCALE)
+        m->s.layout = (uint8_t)(rfmv_lay(m, act_slot(m)) - RFM_MOVE_LAY_SCALE);
 }
 int rfmv_slot_lay(const rfm_move_t *m, int slot)        /* the layout a slot plays (TK without a takeover: FM-1) */
 {
-    const int l = m->s.slot[slot % RFM_MOVE_FW_SLOTS].lay;
+    const int l = rfmv_lay(m, slot);
     return l == RFM_MOVE_LAY_TK && !m->tk[slot % RFM_MOVE_FW_SLOTS].claims ? RFM_MOVE_LAY_FM1 : l;
 }
 /* the active slot's layout played (outside the Sequencer): FM-1 mode or MIDI mode, the takeover by its layout */
@@ -571,7 +573,7 @@ int rfmv_slot_lay(const rfm_move_t *m, int slot)        /* the layout a slot pla
 static void slot_seq_enter(rfm_move_t *m, int t, int fresh)
 {
     rfm_move_seq_t *q = &m->seq;
-    const int tr = m->s.lock[t] % RFM_MOVE_SEQ_TRACKS, lay = m->s.slot[t].lay;
+    const int tr = m->s.lock[t] % RFM_MOVE_SEQ_TRACKS, lay = rfmv_lay(m, t);
     rfmv_seq_select(m, tr);
     rfmv_route_on(m, t, tr);
     if (lay >= RFM_MOVE_LAY_SCALE && m->s.layout != lay - RFM_MOVE_LAY_SCALE) {
@@ -587,7 +589,7 @@ static void slot_seq_enter(rfm_move_t *m, int t, int fresh)
 /* the active slot's layout played: the FM-1 layout or its takeover (FM-1 mode), or a note layout (the sequencer) */
 static void slot_mode_fresh(rfm_move_t *m, int fresh)
 {
-    const int t = act_slot(m), seq = m->s.slot[t].lay >= RFM_MOVE_LAY_SCALE;
+    const int t = act_slot(m), seq = rfmv_lay(m, t) >= RFM_MOVE_LAY_SCALE;
     if (seq && m->s.mode != RFM_MOVE_MODE_SEQ)
         fresh = 1;
     set_mode(m, seq ? RFM_MOVE_MODE_SEQ : RFM_MOVE_MODE_FM1);
@@ -597,6 +599,7 @@ static void slot_mode_fresh(rfm_move_t *m, int fresh)
         rfmv_slot_pull(m);
 }
 static void slot_mode(rfm_move_t *m) { slot_mode_fresh(m, 0); }
+void rfmv_slot_replay(rfm_move_t *m) { slot_mode(m); }
 /* fw.c: the active slot is about to change (what is held goes to the slot it was played on) / has changed */
 void rfmv_slot_leaving(rfm_move_t *m)
 {
@@ -613,13 +616,13 @@ void rfmv_slot_changed(rfm_move_t *m)
 }
 static int set_slot_lay(rfm_move_t *m, int t, int lay)
 {
-    rfm_move_slotset_t *ss;
     if (t < 0 || t >= RFM_MOVE_FW_SLOTS || lay < 0 || lay >= RFM_MOVE_LAY_N || (lay == RFM_MOVE_LAY_TK && !m->tk[t].claims))
         return -1;
-    ss = &m->s.slot[t];
-    if (ss->lay == lay)
+    if (lay < RFM_MOVE_LAY_SCALE && rfmv_inst(m, t))
+        return -1;                                      /* (2026-11-29: an instrument has neither) */
+    if (rfmv_lay(m, t) == lay)
         return 0;
-    ss->lay = (uint8_t)lay;
+    rfmv_lay_put(m, t, lay);
     if (lay >= RFM_MOVE_LAY_SCALE)                      /* (0.9.0: the selected track takes the layout) */
         m->seq.tr[m->s.lock[t] % RFM_MOVE_SEQ_TRACKS].layout = (uint8_t)(lay - RFM_MOVE_LAY_SCALE);
     if (t == act_slot(m)) {
@@ -640,7 +643,7 @@ int rfm_move_set_slot_layout(rfm_move_t *m, int slot, int lay)
 }
 int rfm_move_slot_layout(const rfm_move_t *m, int slot)
 {
-    return slot < 0 || slot >= RFM_MOVE_FW_SLOTS ? -1 : m->s.slot[slot].lay;
+    return slot < 0 || slot >= RFM_MOVE_FW_SLOTS ? -1 : rfmv_lay(m, slot);
 }
 int rfm_move_seq_lock(const rfm_move_t *m, int slot)
 {
@@ -650,18 +653,20 @@ int rfm_move_seq_lock(const rfm_move_t *m, int slot)
 void rfm_move_set_mode(rfm_move_t *m, int mode)
 {
     const int t = act_slot(m);
-    rfm_move_slotset_t *ss = &m->s.slot[t];
+    const int was = rfmv_lay(m, t);
     if (mode == RFM_MOVE_MODE_FM1 || mode == RFM_MOVE_MODE_TAKEOVER || mode == RFM_MOVE_MODE_MIDI ||
         mode == RFM_MOVE_MODE_CONTROL || mode == RFM_MOVE_MODE_SEQ) {   /* (0.9.0: SEQ, MIDI, CONTROL: the slot's
                                                          * note layout, the sequencer) */
         int lay = mode == RFM_MOVE_MODE_FM1 ? RFM_MOVE_LAY_FM1 : mode == RFM_MOVE_MODE_TAKEOVER ? RFM_MOVE_LAY_TK
-                : ss->lay >= RFM_MOVE_LAY_SCALE ? ss->lay : RFM_MOVE_LAY_SCALE;   /* (a slot never in a note
+                : was >= RFM_MOVE_LAY_SCALE ? was : RFM_MOVE_LAY_SCALE;   /* (a slot never in a note
                                                          * layout: Scale, not another slot's) */
+        if (lay < RFM_MOVE_LAY_SCALE && rfmv_inst(m, t))
+            lay = was;                                  /* (2026-11-29: an instrument's slot: its note layout) */
         if (lay == RFM_MOVE_LAY_TK && !m->tk[t].claims) {
             rfmv_say_check(m);
             return;
         }
-        if (ss->lay == lay)
+        if (was == lay)
             slot_mode(m);                               /* (the layout it has: played again) */
         else
             set_slot_lay(m, t, lay);
@@ -886,6 +891,7 @@ void rfm_move_init(rfm_move_t *m, const rfm_move_settings_t *settings, rfm_move_
     rfmv_fw_init(m);
     rfmv_seq_init(m);
     rfmv_ep_init(m);                                    /* (0.14.0: no firmware's ep1 yet) */
+    rfmv_inst_init(m);                                  /* (2026-11-29: no instrument) */
     rfmv_kit_init(m);                                   /* (stage 3a: an empty kit) */
     rfmv_loop_init(m);                                  /* (looper stage 1: an empty looper) */
     if (m->s.slot[0].lay >= RFM_MOVE_LAY_SCALE) {       /* (0.8.0, 0.9.0) the active slot's layout (slot 0 until the
@@ -990,7 +996,7 @@ int rfmv_fwp_page(const rfm_move_t *m)
 }
 int rfmv_fwp_live(const rfm_move_t *m)                  /* (an empty slot: the page is there, its knobs dark and dead) */
 {
-    return rfmv_fwp_page(m) && (!m->fw.host || m->fw.slot_id[act_slot(m)][0]);
+    return rfmv_fwp_page(m) && (!m->fw.host || m->fw.slot_id[act_slot(m)][0]) && !rfm_move_inst_slot(m, act_slot(m));
 }
 int rfmv_fwp_full(const rfm_move_t *m) { return rfmv_fwp_live(m) && m->seq.fwp_full; }
 int rfm_move_fwp_level(const rfm_move_t *m) { return rfmv_fwp_full(m) ? 2 : rfmv_fwp_live(m) ? 1 : 0; }
@@ -1070,7 +1076,7 @@ static void lay_pad(rfm_move_t *m, int t, int p)
     }
     if (p >= 24 && p < 24 + RFM_MOVE_LAY_N) {
         const int lay = p - 24;
-        if (lay == RFM_MOVE_LAY_TK && !m->tk[t].claims) {
+        if ((lay == RFM_MOVE_LAY_TK && !m->tk[t].claims) || (lay < RFM_MOVE_LAY_SCALE && rfmv_inst(m, t))) {
             rfmv_menu(m, MENU_LAYOUT, rfmv_slot_lay(m, t));   /* (dark: nothing; the button was used) */
             return;
         }
@@ -1793,7 +1799,7 @@ static void on_touch(rfm_move_t *m, int k, int on)
         if (m->pop == POP_TRKINFO && m->pop_i == k)
             m->pop = POP_NONE;                          /* (0.10.0: session's track popup goes with the touch) */
         if (m->pop == POP_ENC || m->pop == POP_MASTER || m->pop == POP_CC || m->pop == POP_TRIG || m->pop == POP_CCNUM ||
-            m->pop == POP_EPK)
+            m->pop == POP_EPK || m->pop == POP_IPK)
             rfmv_pop_let(m, m->pop, k);
         return;
     }
@@ -1842,6 +1848,8 @@ static void on_touch(rfm_move_t *m, int k, int on)
     if (k < RFM_MOVE_NKNOBS && rfmv_ep_page(m) && !m->seq.step_held && rfmv_ep_touch(m, k))
         return;                                         /* (0.14.0) the ENGINE page: the name and the value (R5); a
                                                          * knob with nothing on it: nothing */
+    if (k < RFM_MOVE_NKNOBS && rfmv_inst_touch(m, k))
+        return;                                         /* (2026-11-29) an instrument's page: the same */
     if (rfmv_half(m)) {                                 /* (0.5.6, the owner's: FM-1 mode, MIDI's NOTES: a touch alone
                                                          * shows the knob's name (and MASTER its level); a turn its
                                                          * detents) */
@@ -1896,7 +1904,7 @@ void rfmv_sv_toggle(rfm_move_t *m)
             rfmv_pop(m, POP_T4, 2);
         } else if (rfmv_loop_cap(m) && m->loop.on)      /* (looper stage 1) the Looper view it came from */
             rfmv_pop(m, POP_T4, 3);
-        else if (m->s.slot[act_slot(m)].lay < RFM_MOVE_LAY_SCALE) {
+        else if (rfmv_lay(m, act_slot(m)) < RFM_MOVE_LAY_SCALE) {
             slot_mode_fresh(m, 1);                      /* (the FM-1 layout, the takeover) */
             name_layout(m);
         } else
@@ -2370,6 +2378,7 @@ void rfm_move_input(rfm_move_t *m, const mr_event_t *ev, uint32_t now_ms)
     input(m, ev, now_ms);
     rfmv_fwp_ctx(m);                                    /* (0.14.0: the FM-1 page's lock ends with its place) */
     fwp_sync(m);                                        /* (0.12.x: level 2's keys and buttons let go once it is off) */
+    rfmv_inst_sync(m);                                  /* (2026-11-29: a slot an instrument's now, or no more) */
     rfmv_ep_sync(m, 1);                                 /* (0.14.0: the ENGINE page: there or not, its popups, the watch) */
     rfmv_slot_push(m);                                  /* (0.8.0: the active slot's record kept current) */
     rfmv_pfw_watch(m);                                  /* (0.13.0: a firmware setting changed: the project edited) */
@@ -2530,7 +2539,7 @@ static void lay_menu_leds(const rfm_move_t *m, int t, rgb_t c[L_WHITE0])
         rgb_t v = OFF;
         if (i >= 24 && i < 24 + RFM_MOVE_LAY_N) {
             const int l = i - 24;
-            if (l != RFM_MOVE_LAY_TK || m->tk[t].claims)
+            if ((l != RFM_MOVE_LAY_TK || m->tk[t].claims) && (l >= RFM_MOVE_LAY_SCALE || !rfmv_inst(m, t)))
                 v = sc(LAYC[l], l == lay ? 256 : 77);
         } else if (i == 31)
             v = sc((rgb_t){ 255, 170, 0 }, m->latch ? 256 : 77);
@@ -2678,6 +2687,7 @@ static void wanted(const rfm_move_t *m, uint8_t w[RFM_MOVE_NLEDS][3])
         rfmv_seq_leds(m, c, wv);
         fwp_leds(m, c, wv);                             /* (0.12.x) the FM-1 page's */
         rfmv_ep_leds(m, c);                             /* (0.14.0) the ENGINE page's */
+        rfmv_inst_leds(m, c);                           /* (2026-11-29) an instrument's page's */
         rfmv_kit_leds(m, c, wv);                        /* (stage 3a) the Kit view's pads, steps, knobs */
         rfmv_loop_leds(m, c, wv);                       /* (looper stage 1) the Looper view's */
         if (rfmv_seq_tflash_on(m))

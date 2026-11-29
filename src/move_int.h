@@ -272,7 +272,7 @@ const char *rfmv_seq_msg_text(const rfm_move_t *m);    /* the message up now, NU
 /* the view's popups (rfm_move_fw_state_t.pop: one at a time, RFM_MOVE_POPUP_MS after the last touch) */
 enum { FP_NONE, FP_TRACK, FP_LEVEL, FP_CATALOG, FP_UNLOAD, FP_LOADED, FP_FILTER, FP_BANK, FP_FAV, FP_COLOR, FP_MSG,
        FP_STATE, FP_RPAGE, FP_PARAM, FP_RFILTER, FP_RLOADED, FP_MROUTE, FP_ORDER,
-       FP_MIXP };   /* (FP_MIXP 2026-11-29: the Mixer's choice, turned with the jog) */   /* (FP_ORDER 0.6.9: a
+       FP_MIXP, FP_LIST };   /* (FP_LIST 2026-11-29: the browser's other list) */   /* (FP_MIXP 2026-11-29: the Mixer's choice, turned with the jog) */   /* (FP_ORDER 0.6.9: a
                                                          * favourite moved: pop_a it, pop_b its place 1..) */   /* (FP_MROUTE 0.6.6: a MIDI route toggled:
                                                          * pop_a the source, pop_b target | on << 4 | refused << 5) */
 void rfmv_fw_init(rfm_move_t *m);
@@ -644,6 +644,9 @@ int rfmv_seq_trig_on(const rfm_move_t *m);              /* the knobs do the TRIG
 /* ---- (0.14.0, the owner's 2026-11-24) engine.c: the ENGINE knob page (a firmware's ep1). POP_EPK: a knob of the page
  * touched or turned (pop_i the knob); POP_EPA: the page arrived (pop_i 0) or its layer's engine changed (1) */
 enum { POP_EPK = 72, POP_EPA = 73 };
+enum { KPG_INST = 16, KPG_MAX = RFM_MOVE_NBANKS + 3 + RFM_MOVE_FX_PAGES };   /* (an instrument's knob page p: 16 + p) */
+void rfmv_kpage_cells2(const rfm_move_t *m, int *n, int *cur);   /* (seq_ui.c) the strip, with the capability */
+enum { POP_IPK = 74 };                                  /* (2026-11-29, instr.c) an instrument's knob: pop_i the knob */
 #define RFMV_EP_OVR_MS 500                              /* a value sent is shown until the firmware's agree, or this long */
 void rfmv_ep_init(rfm_move_t *m);
 int rfmv_ep_target(const rfm_move_t *m, int track);    /* the slot a track's page edits (SPEC.md 9), -1 none */
@@ -666,6 +669,41 @@ int rfmv_ep_value(const rfm_move_t *m, int slot, int layer, int idx);   /* the v
 int rfmv_ep_knob_param(const rfm_move_t *m, int k);     /* knob k's parameter on the page now (an index), -1 */
 int rfmv_ep_knob_words(const rfm_move_t *m, int k, char *name, int ncap, char *val, int vcap, double *frac, int *bip);
 void rfmv_ep_text(const rfm_move_t *m, int slot, int idx, int v, char *o, int cap);   /* (tests) a value's words */
+/* ---- (2026-11-29, the owner's) instr.c: Schwung instruments on the slots (RFM_MOVE_CAP_INST) */
+int rfmv_inst_cap(const rfm_move_t *m);
+int rfmv_inst_id(const rfm_move_t *m, const char *id);  /* 1: an instrument's id */
+int rfmv_inst(const rfm_move_t *m, int slot);           /* the slot holds one, or its project's is on its way */
+int rfmv_inst_target(const rfm_move_t *m, int track);   /* the slot of the instrument that track's knobs and locks are
+                                                         * for, -1 (a firmware's, none, the kit's track) */
+int rfmv_lay(const rfm_move_t *m, int slot);            /* a slot's stored layout (an instrument's: its own, a note's) */
+void rfmv_lay_put(rfm_move_t *m, int slot, int lay);
+void rfmv_slot_replay(rfm_move_t *m);                   /* (move.c) the active slot's layout played as it is now */
+void rfmv_inst_init(rfm_move_t *m);
+void rfmv_inst_sync(rfm_move_t *m);                     /* after input / advance and the host's calls */
+void rfmv_inst_project(rfm_move_t *m);                  /* (projfw.c) a project's slots applied */
+void rfmv_inst_loaded(rfm_move_t *m);                   /* (project.c) a project read: foreign locks out */
+void rfmv_inst_flush(rfm_move_t *m);                    /* (rfm_move_seq_advance, first) the knobs' merged SETs */
+void rfmv_inst_enter(rfm_move_t *m, int track, int clip, int step);   /* (seq.c) that step sounds now (clip -1: none) */
+void rfmv_inst_moved(rfm_move_t *m, int track);         /* .. the playhead moved: the step's entry is due */
+void rfmv_inst_check(rfm_move_t *m, int track);         /* .. its target changed: what it held let go */
+void rfmv_inst_release(rfm_move_t *m, int track);       /* .. a stop, another clip (-1: every track) */
+int rfmv_inst_lock_ok(const rfm_move_t *m, int from_clip, int to_clip, int cc);   /* a copied lock may land there */
+int rfmv_inst_npages(const rfm_move_t *m, int slot);
+int rfmv_inst_page(const rfm_move_t *m);                /* the instrument's knob page shown, -1 */
+void rfmv_inst_knob(rfm_move_t *m, int k, int d);
+int rfmv_inst_touch(rfm_move_t *m, int k);
+int rfmv_inst_lock_id(const rfm_move_t *m, int k, int *id, char *name, int cap);
+int rfmv_inst_screen(const rfm_move_t *m, mr_canvas_t *cv);       /* the page at rest: 1 drawn */
+int rfmv_inst_pop_screen(const rfm_move_t *m, mr_canvas_t *cv);   /* POP_IPK: 1 drawn */
+void rfmv_inst_pop_words(const rfm_move_t *m, char *o, int cap);
+void rfmv_inst_page_words(const rfm_move_t *m, char *o, int cap);
+void rfmv_inst_leds(const rfm_move_t *m, rfmv_rgb_t c[L_WHITE0]);
+void rfmv_kpage_check(rfm_move_t *m);                   /* (seq_ui.c) a knob page not there any more is left */
+int rfmv_fx_npages(const rfm_move_fx_module_t *md);     /* (fw.c) a module's pages; knob k's parameter on one, -1 */
+int rfmv_fx_page_param(const rfm_move_fx_module_t *md, int pg, int k);
+void rfmv_asc(const char *s, char *o, int cap);         /* (fw.c) printable ASCII only */
+const char *rfmv_pfw_coming(const rfm_move_t *m, int slot);   /* (projfw.c) the id a project's load is bringing, NULL */
+void rfmv_pfw_lost(rfm_move_t *m, int slot);            /* (projfw.c) the slot emptied, its id still wanted */
 void rfmv_seq_kpage_set(rfm_move_t *m, int pg);         /* (seq_ui.c) the knob page shown (ENGINE absent: FM-1) */
 void rfmv_seq_ep_list(rfm_move_t *m, int open);         /* (seq_ui.c) the page list open (a layer Back closes) / closed */
 /* (0.12.x) a Track tap's flash: the steps show the 16 tracks (seq_ui.c); RFM_MOVE_TFLASH_MS in all */
