@@ -5,6 +5,13 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+- **Schwung instruments on Tracks 1-3 (2026-11-29, the owner's; README "Instruments").** With the new capability
+  `RFM_MOVE_CAP_INST` a slot may hold an instrument (an id that starts "sw-"). The firmware browser has a second list: a
+  jog click with nothing selected switches, and it is remembered. An instrument always has a note layout (the firmware's
+  is kept for its return), its own knob pages between TRIG and the CC banks, and **step locks** on its parameters
+  (tracks 1-12; the kit's stay its own). New: `rfm_move_inst_*`, `RFM_MOVE_ACT_INST`; `rfm_move_fw_t.inst`, `.abbrev`;
+  `rfm_move_fx_param_t.imax`, `.nolock`; `settings.fw_inst`. No new settings or project version. Without the capability
+  nothing changes.
 - **The jog in the Mixer (2026-11-29, the owner's: "turning the jogwheel should change the top knob shortcuts, same as
   pressing the pad shortcuts").** It steps through Level, Pan and Send 1-3, stopping at each end; the pads follow, and
   its name (a send's FX under it) shows for a second.

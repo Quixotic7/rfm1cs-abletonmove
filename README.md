@@ -1726,6 +1726,59 @@ green, stopping blinking in its lane's colour. The Loops page is the design's A1
 `tests/loop_vert_ref.h` holds the design's A1 and A3, compared pixel for pixel); the Loop page's locator and the
 sampler's Loops tab draw lanes as columns. Tests: `move_looper` `t_scenes`, `t_pages`, `t_b2_colours`.
 
+## Instruments (2026-11-29)
+
+The owner's "instead of loading a FM-1 firmware on a track instead load a schwung instrument" (the approved mock-ups:
+`AbletonMove/instruments-design-r1/instruments-v2-sheet.png`; the host's `docs/design/INSTRUMENTS-SPEC.md`, whose
+section 6 has the decisions). Only for a host that sets **`RFM_MOVE_CAP_INST`** (128); without it every screen, light,
+action and byte is as before. `src/instr.c`; tests: `move_inst`.
+
+**What says a slot holds an instrument is its id** (`RFM_MOVE_INST_ID`, "sw-"), never the list: a module that is missing,
+or a list not given yet, does not make it a firmware's. Everything by id (`FW_LOAD`, the slots, the library,
+`PROJECT_FW`, the `STATE_*` actions) is the firmwares'. `rfm_move_fw_t.inst` says which of the browser's two lists an
+entry is in, `.abbrev` its two letters.
+
+| In the browser | Does |
+|---|---|
+| The jog's click, **nothing selected** | the other list, at once; its name over two marks for a second (said). Kept in the settings (`fw_inst`, bit 3 of Popup size's byte). Nothing with no instrument installed, in the catalog, States or Capture, or while something loads. Each list keeps its bank |
+| The Instruments list | A-Z, 32 a bank, each in its own colour; Favourites (that list's own), All, Sample, knobs 1 and 2, Random. The categories, tags, Fantasy (steps 3..12, 14..16), Capture and the catalog (Mute) are the firmwares': dark, dead |
+| One selected | its name, a framed wave, its description, "Instrument 0.5.1"; the click or a double tap loads it, as a firmware |
+
+**Its layout is always a note layout.** `settings.slot[].lay` stays the firmware's and is never written meanwhile (its
+takeover too, when the host takes the claims away just before); the instrument's is `m->inst.il[]`: the slot's own when
+that is a note layout, else Scale. Across a restart it comes from its track's saved layout. FM-1 and the takeover are
+refused wherever a layout is set; while a project's instrument is on its way its slot is already in its layout.
+
+**Knob pages**: TRIG, its own (`KPG_INST` + p), the banks: no FM-1, no ENGINE. A track's **target** is the slot played
+if the track reaches it and something is there, else the lowest such slot it reaches; a track the kit plays has none.
+At rest a page shows its name and "1/2", eight short names and values (cut to the cell), the pages. A touch or a turn
+is an FX parameter's popup, in one size a parameter (by its longest value). A knob: a value a tick; a list a word every
+`RFM_MOVE_LIST_TICKS`, round; a range over 1023 in 256 turns, Shift one by one. Every whole number is reachable
+(`rfm_move_fx_param_t.imax`).
+
+**Step locks.** A step held + a knob locks that parameter on that step: a padlock before its value; a dotted line where a
+parameter has none (past the first 116, over 255 values, `nolock`, or too slow: `rfm_move_inst_nolock`). Delete, Undo,
+copy, cut, paste, duplicate and double work as on a CC lock. Parameter k is cc 136 + k, **on tracks 1..12 only**: the
+same numbers on tracks 13..16 are the kit's pads' own and stay there when such a track is routed elsewhere, so nothing in
+a lock says whose it is but its track. A copy across that border leaves 136..251 out. A project says it was saved by a
+core that knows this (bit 1 of byte 5); one that does not gets its 136..251 on tracks 1..12 removed as it loads (they
+could only be a kit clip's, copied there). An older core loads such a project, sends nothing for these locks and keeps
+them; what it saves has lost the bit.
+
+A step's locks take effect before its first note that sounds, in the same frame (early notes, swing, ratchets: each hit
+hears its own step's), or at its swung time when it has none; the next step without one is the knob's own value again.
+A step that does not play, a mute, another clip, a Stop, the routing or the slot played changed, a lost external clock:
+the same. Two tracks on one parameter: the one that lets go gives way to the other's. **A lock never changes the knob's
+own value.**
+
+| The host | |
+|---|---|
+| `rfm_move_inst_module(m, slot, module, values, n)` | with each new instance, after `rfm_move_fw_slots` (it holds no lock: what sounded is forgotten, nothing sent); NULL: none |
+| `rfm_move_inst_values` | values that changed by themselves (a knob turned in the last 500 ms keeps its own); 1: redraw |
+| `rfm_move_inst_nolock` | a parameter too slow for a step: no more locks, what sounds is let go |
+| `rfm_move_inst_refused(m, slot, "Too busy")` | taken out: the slot empty, said, **the open project keeps its id** |
+| `RFM_MOVE_ACT_INST` (100) | `slot`, `param`, `value`, `op`: SET (the knob's own; the latest a parameter, at the advance's start), LOCK (a step's, from `frame` on), FREE (the knob's own again) |
+
 ## FX parameter pages (0.5.0)
 
 A module's own parameter pages, as Schwung's `ui_hierarchy` lays them out: each level's 8 knobs a page, its overflow
@@ -2106,6 +2159,8 @@ branches, no drawing): a host may ask every frame and send it on when it changes
 `tests/move_looper.c` (t_help) walks the main states.
 
 ## Tests
+
+`move_inst` (move_inst.c, 2026-11-29): instruments; each rule's check was seen to fail with its protection taken out.
 
 ctest runs `move` (the mapping against the design's labels, every button and knob, MASTER's
 clamping, mode changes and release-all, the four layouts' notes, drum editing and the settings round trip, the CC
