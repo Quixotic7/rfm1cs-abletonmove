@@ -1651,6 +1651,20 @@ load with an empty looper; a bad looper part is refused. `rfm_move_t` grows by `
 The project is version 20 (`RFM_MOVE_LOOP_BYTES` 4160: the Count-in and the step looper in the part's header, each
 slot's markers; version 19 loads, its Start / Length as the markers). The sampler's Monitor is 0..2 (Auto).
 
+### The loop keys (2026-11-29, the owner's: "work like a Boss RC-505"; supersedes the keys above and below)
+
+The step looper's four groups of four keys, also the Looper view's steps (always there, the step looper on or off).
+
+| Key | Tap (at its release, timed from its press) | Held |
+|---|---|---|
+| 1 | empty: record at the bar; recording: ends at the bar and plays; playing: overdub on / off; stopped: play; Next's slot waiting (pulsing red): record there; armed: cancelled | `RFM_MOVE_LOOP_UNDO_MS`: the lane's Undo, again Redo |
+| 2 | stop at the launch time, again: now; a take running: kept, not playing | `RFM_MOVE_LOOP_CLEAR_MS` (the group fills red): Clear |
+| 3 | Replace (the loop's own bars) | |
+| 4 | Next | |
+
+A group key held + the volume knob: the lane's level. In the Looper view the chosen slot is its lane's (empty: key 1
+records there). Delete or Copy held: the steps do nothing there.
+
 ### The musician's review (2026-11-27)
 
 - **Keys decided before they act (UX rule R2).** The step looper's keys act at their release; key 4's Next at its
@@ -1697,9 +1711,7 @@ project format is unchanged (slot = lane x 8 + scene).
 | pads, columns 1-4 | lanes 1-4 (lane 1 left), rows scenes: four in view (`rfm_move_loop_t.bank`), the top row first; the slots' gestures as above (batch 2) |
 | pads, columns 5-7 | dark and dead |
 | pads, column 8 | the scene pads: the row in every lane at the launch time (stopped: the transport starts; double: now); Shift: its loops stop (double: now); Delete held: emptied; Copy held, then another: copied (`scopy`; one Undo); green as session view's (full: every lane with a loop plays it; dim: loops there; blinking: lined up) |
-| steps 1, 3, 5, 7 | lane 1-4 chosen (its playing loop, its last, else the chosen row); held + the volume knob: the lane's level (`lvl` 3) |
-| steps 2, 4, 6, 8 | the lane stops at the launch time (double: now); dim red while it plays |
-| steps 9-15; 16 | dark and dead; every lane stops. Icons dark |
+| steps | (2026-11-29) the loop keys (above); their icons dark |
 | Up / Down; Left / Right | scenes 1-4 / 5-8 in view; the chosen slot a lane left / right |
 | Loop | dark and dead (Loop + a pad is gone) |
 

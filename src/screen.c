@@ -1538,13 +1538,16 @@ void rfm_move_screen(rfm_move_t *m, const uint16_t *rgb565, uint8_t out[MR_SCREE
 {
     mr_canvas_t cv;
     screen_body(m, rgb565, out);
-    if (!m->pw_ask && rfmv_loop_to_screen(m, &cv)) {
+    const int ov = m->pw_ask ? 0 : rfmv_loop_to_screen(m, &cv);
+    if (ov) {
         static uint8_t o2[MR_SCREEN_BYTES];
         const int full = m->loop.card_ms && rfmv_now_ms(m) - m->loop.card_ms < 1500;
         int x;
         mr_gfx_pack(&cv, o2);
         if (full || m->loop.to_lvl)
             memcpy(out, o2, MR_SCREEN_BYTES);
+        else if (ov == 2)                               /* (a loop key held: rows 0..15, hf_steplooper_13: none cut) */
+            memcpy(out, o2, 256);
         else
             for (x = 0; x < 128; x++)
                 out[x] = o2[x], out[128 + x] = (uint8_t)((out[128 + x] & ~7u) | (o2[128 + x] & 7u));

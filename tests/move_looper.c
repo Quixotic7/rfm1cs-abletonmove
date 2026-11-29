@@ -22,7 +22,8 @@
 #include "loop_vert_ref.h"
 
 #define NFW ((int)(sizeof FWB / sizeof FWB[0]))
-enum { TI_NONE, TI_REC, TI_LOOP, TI_DUBON, TI_DUBOFF, TI_RPL, TI_STOP, TI_PLAY, TI_NEXT, TI_FULL, TI_BLOCK, TI_LONG };   /* (looper.c's) */
+enum { TI_NONE, TI_REC, TI_LOOP, TI_DUBON, TI_DUBOFF, TI_RPL, TI_STOP, TI_PLAY, TI_NEXT, TI_FULL, TI_BLOCK, TI_LONG,
+       TI_CANCEL, TI_NOTHING, TI_UNDO, TI_REDO, TI_CLEAR };   /* (looper.c's) */
 #define LCAPS (RFM_MOVE_CAPS_ALL | RFM_MOVE_CAP_SAMPLER | RFM_MOVE_CAP_KIT | RFM_MOVE_CAP_LOOPER)
 
 static rfm_move_act_t A[4096];
@@ -412,7 +413,7 @@ static void t_scenes(void)
     leds(w);
     CHECK(w[L_PAD0 + scp(2)][1] > w[L_PAD0 + scp(2)][0] && w[L_PAD0 + scp(2)][1] > w[L_PAD0 + scp(2)][2]);   /* (green) */
     CHECK(!lit(w[L_PAD0 + 4]) && !lit(w[L_PAD0 + 5]) && !lit(w[L_PAD0 + 6]));   /* (columns 5-7 dark) */
-    CHECK(lit(w[L_STEP0 + 15]) && !w[L_STEP0 + 15][1] && !lit(w[L_STEP0 + 9]) && !lit(w[L_STEP0 + 14]));
+    CHECK(lit(w[L_STEP0 + 15]) && w[L_STEP0 + 15][2] && lit(w[L_STEP0 + 9]));   /* (the steps: the loop keys' groups) */
     adv_ms(50);
     st_reset();
     for (i = 0; i < 3; i++)
@@ -423,7 +424,7 @@ static void t_scenes(void)
     rest();
     leds(w);
     CHECK(is_rgb(w[L_PAD0 + scp(2)], 0, 255, 60) && is_rgb(w[L_PAD0 + sp(0, 2)], 0, 255, 60));   /* (all play it) */
-    CHECK(lit(w[L_STEP0 + 1]) && !w[L_STEP0 + 1][1] && !lit(w[L_STEP0 + 7]));   /* (lane 1's stop step: dim red) */
+    CHECK(is_rgb(w[L_STEP0 + 1], 0, 114, 178) && !is_rgb(w[L_STEP0 + 0], 0, 114, 178));   /* (lane 1: its 2nd quarter) */
     screen();
     dump("loops");
     CHECK(lit_n(0, 18, 96, 64) > 100 && lit_n(98, 0, 128, 64) > 20);   /* (A1: the lanes' columns, the scenes) */
@@ -441,32 +442,37 @@ static void t_scenes(void)
     CHECK(n == 3 && count(RFM_MOVE_ACT_LOOP_LAUNCH) == 3);
     button(MR_CC_SHIFT, 1), hit(scp(2)), button(MR_CC_SHIFT, 0);
     CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT && last(RFM_MOVE_ACT_LOOP_LAUNCH)->down == 0);
-    /* the steps: step 3 chooses lane 2 (its playing loop), step 4 stops it (double: now) */
+    /* the steps are the loop keys here too, the step looper off (2026-11-29, the owner's): step 6 (lane 2's key 2)
+     * stops it, again: now; step 5 held + the volume knob: lane 2's level, and no more; Delete held: none */
     rest(), clear();
     M.loop.ask[0] = M.loop.ask[1] = M.loop.ask[2] = -1;
-    tap_step(2);
-    CHECK(M.loop.cur == 1 * 8 + 2 && !loop_acts());
-    tap_step(3);
+    CHECK(!M.loop.to_on && rfmv_loop_to_steps(&M));
+    tap_step(5);
     CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH) && last(RFM_MOVE_ACT_LOOP_LAUNCH)->down == 0 &&
           last(RFM_MOVE_ACT_LOOP_LAUNCH)->index / 8 == 1 && last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_BAR);
-    tap_step(3);
+    tap_step(5);
     CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT);
-    /* step 3 held + the volume knob: lane 2's level */
     rest(), clear();
-    step(2, 1), raw(0xB0, MR_CC_VOLUME, 3), step(2, 0);
+    step(4, 1), raw(0xB0, MR_CC_VOLUME, 3), step(4, 0);
     CHECK(M.loop.lane[1][RFM_MOVE_LOOP_L_LEVEL] > 100 && last(RFM_MOVE_ACT_LOOP_SET) && last(RFM_MOVE_ACT_LOOP_SET)->index == 33);
-    /* steps 9-15: dead */
+    CHECK(!count(RFM_MOVE_ACT_LOOP_REC) && !count(RFM_MOVE_ACT_LOOP_DUB) && !count(RFM_MOVE_ACT_LOOP_LAUNCH));
     rest(), clear();
-    tap_step(10), tap_step(14);
+    button(MR_CC_DELETE, 1), tap_step(0), tap_step(15), button(MR_CC_DELETE, 0);
     CHECK(!loop_acts());
-    /* step 16: stop all (at the bar; a double click: now) */
+    /* an empty slot chosen: key 1 of its lane records there; a loop chosen in a stopped lane: key 1 plays that one */
     rest(), clear();
-    tap_step(15);
-    for (i = 0, n = 0; i < nact; i++)
-        n += A[i].kind == RFM_MOVE_ACT_LOOP_LAUNCH && A[i].down == 0 && A[i].value == RFM_MOVE_LQ_BAR;
-    CHECK(n == 3);
-    tap_step(15);
-    CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT);
+    M.loop.cur = 3 * 8 + 1;
+    tap_step(12);
+    CHECK(last(RFM_MOVE_ACT_LOOP_REC) && last(RFM_MOVE_ACT_LOOP_REC)->index == 25 &&
+          last(RFM_MOVE_ACT_LOOP_REC)->param == RFM_MOVE_LOOP_R_START);
+    tap_step(12);
+    CHECK(last(RFM_MOVE_ACT_LOOP_REC)->param == RFM_MOVE_LOOP_R_CANCEL);
+    M.loop.ask[0] = -1, ST.lane[0].play = -1, st_send();
+    M.loop.cur = 0;
+    rest(), clear();
+    tap_step(0);
+    CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH) && last(RFM_MOVE_ACT_LOOP_LAUNCH)->index == 0 && last(RFM_MOVE_ACT_LOOP_LAUNCH)->down == 1);
+    ST.lane[0].play = 2, M.loop.ask[0] = -1, st_send();
     /* a scene pad's double click: now; scenes 5-8 need Down */
     rest(), clear();
     hit(scp(0)), hit(scp(0));
@@ -930,66 +936,185 @@ static void t_steploop(void)
     leds(w);
     CHECK(is_rgb(w[L_STEP0 + 2], 0, 114, 178) && !is_rgb(w[L_STEP0 + 0], 0, 114, 178) && lit(w[L_STEP0 + 0]));   /* (its
                                                          * third quarter: key 3 bright, the others dim) */
-    /* key 2: overdub on / off (its answer keeps the loop's settings; one Undo) */
+    /* key 1 again: overdub on, off (the loop plays on; its answer keeps the loop's settings; one Undo) */
+    M.seq.playing = 1;
     clear();
     M.loop.slot[0].v[RFM_MOVE_LOOP_P_LEVEL] = 90;
-    tap_step(1);
+    tap_step(0);
     a = last(RFM_MOVE_ACT_LOOP_DUB);
     CHECK(a && a->index == 0 && a->down == 1 && M.loop.to_dub[0] == 1);
-    tap_step(1);
+    tap_step(0);
     a = last(RFM_MOVE_ACT_LOOP_DUB);
-    CHECK(a && a->down == 0 && !M.loop.to_dub[0] && (M.loop.dubq & 1));
-    rfm_move_loop_recorded(&M, 0, RFM_MOVE_LOOP_OK, "@/Loops/1-1 120bpm 1b 2.wav", 88200, 44100, 1, 1200, 0, NULL);
-    CHECK(!strcmp(M.loop.slot[0].path, "@/Loops/1-1 120bpm 1b 2.wav") && M.loop.slot[0].v[RFM_MOVE_LOOP_P_LEVEL] == 90 &&
-          M.loop.und && !(M.loop.dubq & 1));
-    /* (hf_steplooper_3, _4) key 4 held: Next (the lane's next empty slot is the pedal's), at the hold; its release
-     * nothing more */
+    CHECK(a && a->down == 0 && !M.loop.to_dub[0] && (M.loop.dubq & 1) && !count(RFM_MOVE_ACT_LOOP_LAUNCH));
+    {
+        char was[RFM_MOVE_LOOP_PATH];
+        uint32_t fr = M.loop.slot[0].frames;
+        int bars = M.loop.slot[0].bars;
+        snprintf(was, sizeof was, "%s", M.loop.slot[0].path);
+        rfm_move_loop_recorded(&M, 0, RFM_MOVE_LOOP_OK, "@/Loops/1-1 120bpm 1b 2.wav", fr, 44100, bars, 1200, 0, NULL);
+        CHECK(!strcmp(M.loop.slot[0].path, "@/Loops/1-1 120bpm 1b 2.wav") && M.loop.slot[0].v[RFM_MOVE_LOOP_P_LEVEL] == 90 &&
+              M.loop.und && !(M.loop.dubq & 1));
+        /* key 1 held a second: Undo (nothing at 900 ms), held again: Redo; the settings stay; no dub at the release */
+        rest(), clear();
+        M.loop.slot[0].v[RFM_MOVE_LOOP_P_LEVEL] = 70;
+        step(0, 1), adv_ms(600);
+        screen();
+        dump("to_hold_undo");
+        adv_ms(300);
+        CHECK(strcmp(M.loop.slot[0].path, was) != 0);
+        adv_ms(150), step(0, 0);
+        CHECKF(!strcmp(M.loop.slot[0].path, was) && M.loop.slot[0].v[RFM_MOVE_LOOP_P_LEVEL] == 70 && M.loop.to_ur[0] &&
+               !count(RFM_MOVE_ACT_LOOP_DUB) && last(RFM_MOVE_ACT_LOOP_LOAD) && last(RFM_MOVE_ACT_LOOP_LOAD)->index == 0,
+               "undo: %s", M.loop.slot[0].path);
+        {                                               /* (the file Redo needs is kept) */
+            const char *ref[64];
+            int n = rfm_move_loop_refs(&M, ref, 64), k, got = 0;
+            for (k = 0; k < n; k++)
+                got |= !strcmp(ref[k], "@/Loops/1-1 120bpm 1b 2.wav");
+            CHECK(got);
+        }
+        screen();
+        dump("to_undo");
+        rest(), clear();
+        step(0, 1), adv_ms(RFM_MOVE_LOOP_UNDO_MS + 20), step(0, 0);
+        CHECK(!strcmp(M.loop.slot[0].path, "@/Loops/1-1 120bpm 1b 2.wav") && !M.loop.to_ur[0]);
+        /* held during an overdub: it ends, and its layer goes once its file is there */
+        rest(), clear();
+        tap_step(0);
+        CHECK(M.loop.to_dub[0] == 1);
+        rest();
+        step(0, 1), adv_ms(RFM_MOVE_LOOP_UNDO_MS + 20), step(0, 0);
+        CHECK(last(RFM_MOVE_ACT_LOOP_DUB)->down == 0 && !M.loop.to_dub[0] && M.loop.to_uq == 1);
+        rfm_move_loop_recorded(&M, 0, RFM_MOVE_LOOP_OK, "@/Loops/1-1 120bpm 1b 3.wav", fr, 44100, bars, 1200, 0, NULL);
+        CHECK(!strcmp(M.loop.slot[0].path, "@/Loops/1-1 120bpm 1b 2.wav") && !M.loop.to_uq);
+        /* an overdub right after another (its file still being made): it waits for the answer, then begins, from its
+         * press */
+        rest(), clear();
+        tap_step(0), tap_step(0);
+        clear();
+        tap_step(0);
+        CHECK(!count(RFM_MOVE_ACT_LOOP_DUB) && M.loop.to_dub[0] == 1 && M.loop.to_dubw == 1);
+        adv_ms(200);
+        rfm_move_loop_recorded(&M, 0, RFM_MOVE_LOOP_OK, "@/Loops/1-1 120bpm 1b 4.wav", fr, 44100, bars, 1200, 0, NULL);
+        a = last(RFM_MOVE_ACT_LOOP_DUB);
+        CHECKF(a && a->down == 1 && a->index == 0 && a->ago_ms >= 200 && a->ago_ms < 230 && !M.loop.to_dubw && M.loop.to_dub[0] == 1,
+               "ago %d", a ? a->ago_ms : -1);
+        /* another lane's key 1: this one's ends first */
+        loop_in(8, 1);
+        ST.lane[1].play = 0, st_send();
+        rest(), clear();
+        tap_step(4);
+        a = last(RFM_MOVE_ACT_LOOP_DUB);
+        CHECKF(count(RFM_MOVE_ACT_LOOP_DUB) == 1 && a->index == 0 && a->down == 0 && !M.loop.to_dub[0] && M.loop.to_dub[1] == 9,
+               "%d actions, dub %d %d, \"%s\"", count(RFM_MOVE_ACT_LOOP_DUB), M.loop.to_dub[0], M.loop.to_dub[1], M.loop.to_msg);
+        rfm_move_loop_recorded(&M, 0, RFM_MOVE_LOOP_NOTHING, NULL, 0, 0, 0, 0, 0, NULL);   /* (nothing layered) */
+        a = last(RFM_MOVE_ACT_LOOP_DUB);
+        CHECK(a->index == 8 && a->down == 1 && M.loop.slot[0].path[0]);
+        tap_step(4);
+        rfm_move_loop_recorded(&M, 8, RFM_MOVE_LOOP_NOTHING, NULL, 0, 0, 0, 0, 0, NULL);
+        M.loop.slot[8].path[0] = 0, M.loop.slot[8].st = 0, M.loop.to_last[1] = 0, M.loop.to_target[1] = 0;
+        ST.lane[1].play = -1, st_send();
+        M.loop.to_last[1] = 0;
+    }
+    /* key 4: Next (the lane's next empty slot is key 1's), the loop playing on; again: on from the slot it picked;
+     * key 1 records there (the owner on the Move, 2026-11-29: "I can't get it to record loops easily or move to the
+     * next loop") */
+    M.loop.to_target[0] = 1;
     rest(), clear();
-    step(3, 1);
-    CHECK(!count(RFM_MOVE_ACT_LOOP_LAUNCH) && M.loop.to_target[0] == 1);
-    adv_ms(RFM_MOVE_SEQ_HOLD_MS + 20);
+    tap_step(3);
     CHECK(M.loop.to_target[0] == 2 && !count(RFM_MOVE_ACT_LOOP_LAUNCH));
-    step(3, 0);
-    CHECK(M.loop.to_target[0] == 2 && !count(RFM_MOVE_ACT_LOOP_LAUNCH));
-    /* (the owner on the Move, 2026-11-29: "I can't get it to record loops easily or move to the next loop") the loop
-     * still playing: Next again goes on to the slot after, and the pedal records there, not into nothing */
-    rest(), clear();
-    step(3, 1), adv_ms(RFM_MOVE_SEQ_HOLD_MS + 20), step(3, 0);
+    leds(w);
+    CHECK(w[L_STEP0 + 0][0] && !w[L_STEP0 + 0][1] && !w[L_STEP0 + 0][2]);   /* (key 1 pulses red) */
+    tap_step(3);
     CHECKF(M.loop.to_target[0] == 3 && !count(RFM_MOVE_ACT_LOOP_LAUNCH), "Next again: target %d", M.loop.to_target[0]);
     tap_step(0);
     a = last(RFM_MOVE_ACT_LOOP_REC);
-    CHECKF(a && a->index == 2 && a->param == RFM_MOVE_LOOP_R_START, "Rec after Next, the lane playing: slot %d",
-           a ? a->index : -1);
+    CHECKF(a && a->index == 2 && a->param == RFM_MOVE_LOOP_R_START && !count(RFM_MOVE_ACT_LOOP_DUB),
+           "Rec after Next, the lane playing: slot %d", a ? a->index : -1);
     tap_step(0);                                        /* (armed: cancelled; the loop plays on) */
-    CHECK(last(RFM_MOVE_ACT_LOOP_REC)->param == RFM_MOVE_LOOP_R_CANCEL);
+    CHECK(last(RFM_MOVE_ACT_LOOP_REC)->param == RFM_MOVE_LOOP_R_CANCEL && !count(RFM_MOVE_ACT_LOOP_LAUNCH));
+    /* key 2: the playing lane stops at the launch time, quantized from the press (ago); again while it waits: now */
     rest(), clear();
-    tap_step(0);                                        /* no Next asked: the playing loop is kept, and it says so */
-    CHECK(!count(RFM_MOVE_ACT_LOOP_REC) && M.loop.to_ms && M.loop.to_fl_ms[0]);
-    M.loop.to_target[0] = 2;
-    /* key 4 tapped: the playing lane stops at the launch time, quantized from the press (ago) */
-    rest(), clear();
-    step(3, 1), adv_ms(80), step(3, 0);
+    step(1, 1), adv_ms(80), step(1, 0);
     a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
     CHECKF(a && a->down == 0 && a->index / 8 == 0 && a->value == RFM_MOVE_LQ_BAR && a->ago_ms >= 80 && a->ago_ms <= 90,
            "down %d ago %d", a ? a->down : -1, a ? a->ago_ms : -1);
-    /* stopped: a tap brings back the loop it played last (not Next's empty slot), the transport running */
+    tap_step(1);
+    CHECK(last(RFM_MOVE_ACT_LOOP_LAUNCH)->value == RFM_MOVE_LQ_INSTANT);
+    /* stopped: key 1 plays the loop it played last (never records over it); key 2: nothing */
     st_reset();
     st_send();
     rest(), clear();
-    tap_step(3);
+    tap_step(1);
+    CHECK(!loop_acts() && M.loop.to_ev[0][1] == TI_NOTHING);
+    M.loop.to_target[0] = 2;
+    tap_step(0);
     a = last(RFM_MOVE_ACT_LOOP_LAUNCH);
-    CHECK(a && a->down == 1 && a->index == 0);
+    CHECK(a && a->down == 1 && a->index == 0 && !count(RFM_MOVE_ACT_LOOP_REC));
     ST.lane[0].play = 0, ST.lane[0].pos = 40000;
     st_send();
+    /* the transport stopped with its loop in the lane: key 1 is Play, not an overdub */
+    M.seq.playing = 0, M.seq.start_pending = 0;
+    rest(), clear();
+    tap_step(0);
+    CHECK(!count(RFM_MOVE_ACT_LOOP_DUB) && !count(RFM_MOVE_ACT_LOOP_REC) && (M.seq.playing || M.seq.start_pending));
+    M.seq.playing = 1, M.loop.ask[0] = -1;
+    /* Stop while a take records: it ends at the bar, kept, and the lane is told to stop after it */
+    loop_in(0, 1);
+    ST.lane[2].play = -1;
+    ST.rec[0].slot = 16, ST.rec[0].state = RFM_MOVE_LOOP_RS_RECORDING, ST.rec[0].bar = 1;
+    st_send();
+    rest(), clear();
+    tap_step(9);
+    {
+        int i, e = -1, st = -1;
+        for (i = 0; i < nact; i++) {
+            if (A[i].kind == RFM_MOVE_ACT_LOOP_REC && A[i].param == RFM_MOVE_LOOP_R_END && A[i].index == 16)
+                e = i;
+            if (A[i].kind == RFM_MOVE_ACT_LOOP_LAUNCH && A[i].down == 0 && A[i].index == 16)
+                st = i;
+        }
+        CHECKF(e >= 0 && st > e, "end %d stop %d", e, st);
+    }
+    ST.rec[0].slot = -1, ST.rec[0].state = 0;
+    st_send();
+    rfm_move_loop_recorded(&M, 16, RFM_MOVE_LOOP_OK, "@/Loops/3-1 120bpm 1b.wav", 88200, 44100, 1, 1200, 0, NULL);
+    CHECK(M.loop.ask[2] < 0);
+    rest(), clear();
+    step(8, 1), adv_ms(RFM_MOVE_LOOP_UNDO_MS + 20), step(8, 0);   /* its first take undone: key 1 records there again */
+    CHECK(!M.loop.slot[16].path[0] && last(RFM_MOVE_ACT_LOOP_LOAD) && last(RFM_MOVE_ACT_LOOP_LOAD)->index == 16);
+    tap_step(8);
+    CHECK(last(RFM_MOVE_ACT_LOOP_REC) && last(RFM_MOVE_ACT_LOOP_REC)->index == 16 &&
+          last(RFM_MOVE_ACT_LOOP_REC)->param == RFM_MOVE_LOOP_R_START);
+    tap_step(8);
+    /* key 2 held two seconds: Clear (the group fills red meanwhile), its release stops nothing; key 1 records there;
+     * key 1 held: it comes back */
+    rest(), clear();
+    step(1, 1), adv_ms(1600);
+    CHECK(M.loop.slot[0].path[0]);
+    leds(w);
+    CHECK(is_rgb(w[L_STEP0 + 0], 255, 0, 0) && is_rgb(w[L_STEP0 + 1], 255, 0, 0) && is_rgb(w[L_STEP0 + 3], 255, 0, 0));
+    screen();
+    dump("to_hold_clear");
+    adv_ms(450), step(1, 0);
+    CHECK(!M.loop.slot[0].path[0] && !count(RFM_MOVE_ACT_LOOP_LAUNCH) && M.loop.to_ev[0][1] == TI_CLEAR);
+    ST.lane[0].play = -1, st_send();
+    rest(), clear();
+    tap_step(0);
+    CHECK(last(RFM_MOVE_ACT_LOOP_REC) && last(RFM_MOVE_ACT_LOOP_REC)->index == 0);
+    tap_step(0);
+    rest(), clear();
+    step(0, 1), adv_ms(RFM_MOVE_LOOP_UNDO_MS + 20), step(0, 0);
+    CHECK(M.loop.slot[0].path[0] && !count(RFM_MOVE_ACT_LOOP_REC));
+    ST.lane[0].play = 0, st_send();
     /* key 3: Replace: records over the playing loop from the next bar */
     rest(), clear();
-    M.loop.to_target[0] = 0;
-    st_send();
     tap_step(2);
     a = last(RFM_MOVE_ACT_LOOP_REC);
     CHECK(a && a->index == 0 && a->param == RFM_MOVE_LOOP_R_START);
-    tap_step(0);                                        /* (armed: the pedal cancels) */
+    tap_step(0);                                        /* (armed: key 1 cancels) */
     CHECK(last(RFM_MOVE_ACT_LOOP_REC)->param == RFM_MOVE_LOOP_R_CANCEL);
+    M.seq.playing = 0;
     /* (hf_steplooper_5) a group key held + the volume knob: the lane's level, and the key does nothing: keys 1..4 of
      * lane 2 (key 4 held past its hold too: no Next) */
     {
@@ -1005,7 +1130,7 @@ static void t_steploop(void)
                 screen();
                 dump("to_level");
             }
-            adv_ms(k == 3 ? RFM_MOVE_SEQ_HOLD_MS + 50 : 100);
+            adv_ms(k == 1 ? RFM_MOVE_LOOP_CLEAR_MS + 50 : 100);
             step(4 + k, 0);
             CHECKF(!count(RFM_MOVE_ACT_LOOP_REC) && !count(RFM_MOVE_ACT_LOOP_DUB) && !count(RFM_MOVE_ACT_LOOP_LAUNCH) &&
                    M.loop.to_target[1] == 0, "key %d acted", k + 1);
@@ -1033,7 +1158,7 @@ static void t_steploop(void)
     looper_view();
     jog(3), rest();
     knob(5, 5);
-    CHECK(M.loop.to_on && !rfmv_loop_to_steps(&M));     /* (the Looper view keeps its scenes on the steps) */
+    CHECK(M.loop.to_on && rfmv_loop_to_steps(&M));
     /* (hf_looper_10) a project loaded mid-recording and mid-overdub: both cancelled at the host first */
     rfmv_loop_close(&M, 1);                             /* (out of the Looper view: the step looper's keys) */
     rest(), clear();
@@ -1106,8 +1231,9 @@ static void t_b2_colours(void)
     CHECK(!lit(w[L_PAD0 + sp(3, 0)]) && !lit(w[L_PAD0 + 4]));   /* (empty; column 5) */
     CHECK(is_rgb(w[L_PAD0 + scp(0)], 0, 255 * 77 / 256, 60 * 77 / 256) &&
           is_rgb(w[L_PAD0 + scp(3)], 0, 255 * 77 / 256, 60 * 77 / 256));   /* (scene pads: loops in the row, dim green) */
-    CHECK(is_rgb(w[L_STEP0 + 0], 255, 255, 255) && is_rgb(w[L_STEP0 + 2], 230 * 154 / 256, 159 * 154 / 256, 0) &&
-          is_rgb(w[L_STEP0 + 1], 255 * 122 / 256, 0, 0) && !lit(w[L_STEP0 + 7]));   /* (the lanes' select and stop) */
+    CHECK(is_rgb(w[L_STEP0 + 2], 0, 114, 178) && is_rgb(w[L_STEP0 + 5], 230, 159, 0) &&
+          is_rgb(w[L_STEP0 + 11], 0, 158, 115) && !is_rgb(w[L_STEP0 + 0], 255, 255, 255));   /* (the loop keys: each
+                                                         * group its lane's place) */
     n = vs_diff(VERT_A1);
     dump("vert_a1");
     CHECKF(n == 0, "A1: %d pixels differ", n);
@@ -1361,15 +1487,15 @@ static void t_b2_steploop(void)
     tap_step(2);
     a = last(RFM_MOVE_ACT_LOOP_REC);
     CHECK(a && a->param == RFM_MOVE_LOOP_R_START && a->index == 0 && a->value == 3);
-    tap_step(3);                                        /* (key 4: cancelled, stopped) */
+    tap_step(1);                                        /* (key 2: cancelled, stopped) */
     M.seq.playing = 0;
     rest();
-    /* _11: a full lane (lane 2): Rec does nothing, its keys flash white, the Full icon */
+    /* _11: a full lane (lane 2): Next does nothing, its keys flash white, the Full icon */
     for (k = 8; k < 16; k++)
         loop_in(k, 1);
     st_reset(), st_send();
     rest(), clear();
-    tap_step(4);
+    tap_step(7);
     CHECK(!count(RFM_MOVE_ACT_LOOP_REC) && !strcmp(M.loop.to_msg, "Lane 2 Full") && M.loop.to_ev[0][1] == TI_FULL);
     leds(w);
     for (k = 4, white = 0; k < 8; k++)
@@ -1402,7 +1528,7 @@ static void t_b2_steploop(void)
     M.loop.slot[1].path[0] = 0, M.loop.slot[1].st = 0;  /* (lane 1: slot 2 empty, its pedal's) */
     M.loop.to_target[0] = 0;
     rest(), clear();
-    tap_step(0);
+    tap_step(3), tap_step(0);                           /* (Next, Rec) */
     CHECK(count(RFM_MOVE_ACT_LOOP_REC) == 2 && A[0].param == RFM_MOVE_LOOP_R_END && A[0].index == 19 &&
           M.loop.to_ev[0][0] == 3 && M.loop.to_ev[0][1] == TI_LOOP && M.loop.to_ev[1][0] == 1 && M.loop.to_ev[1][1] == TI_REC);
     screen();
@@ -1415,11 +1541,11 @@ static void t_b2_steploop(void)
     CHECK(M.loop.rs[19] == RFM_MOVE_LOOP_RS_ENDING);
     rfm_move_loop_recorded(&M, 1, RFM_MOVE_LOOP_NOTHING, NULL, 0, 0, 0, 0, 0, NULL);
     rfm_move_loop_recorded(&M, 19, RFM_MOVE_LOOP_NOTHING, NULL, 0, 0, 0, 0, 0, NULL);
-    /* _15: Dub with the lane's Source Loops: blocked (key 2 flashes, the cross) */
+    /* _15: Dub with the lane's Source Loops: blocked (key 1 flashes, the cross) */
     M.loop.lane[0][RFM_MOVE_LOOP_L_SOURCE] = RFM_MOVE_LOOP_SRC_LOOPS;
     st_reset(), ST.lane[0].play = 0, st_send();
     rest(), clear();
-    tap_step(1);
+    tap_step(0);
     CHECK(!count(RFM_MOVE_ACT_LOOP_DUB) && M.loop.to_ev[0][1] == TI_BLOCK && !M.loop.to_dub[0]);
     M.loop.lane[0][RFM_MOVE_LOOP_L_SOURCE] = RFM_MOVE_LOOP_SRC_PLAYED;
     /* a recording cut at the limit (CUT): kept, not played; Too Long on the screen and the keys */
@@ -1438,7 +1564,7 @@ static void t_b2_steploop(void)
     rest(), clear();
     rfm_move_loop_recorded(&M, 0, RFM_MOVE_LOOP_TOO_LONG, NULL, 0, 0, 0, 0, 0, NULL);
     CHECK(M.loop.tlong[0] && M.loop.to_ev[0][1] == TI_LONG && M.loop.slot[0].path[0]);
-    tap_step(1);                                        /* (a Dub on it again: refused at once) */
+    tap_step(0);                                        /* (a Dub on it again: refused at once) */
     CHECK(!count(RFM_MOVE_ACT_LOOP_DUB) && M.loop.to_ev[0][1] == TI_LONG);
     M.seq.playing = 0;
 }

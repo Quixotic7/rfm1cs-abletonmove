@@ -867,6 +867,8 @@ enum { RFM_MOVE_MIXP_LEVEL, RFM_MOVE_MIXP_PAN, RFM_MOVE_MIXP_SEND1, RFM_MOVE_MIX
                                                          * 4-note chords a step, on and off) */
 #define RFM_MOVE_SEQ_CAPTURE_BARS 16                    /* .. a phrase of at most 16 bars */
 #define RFM_MOVE_SEQ_CAPTURE_GAP 2                      /* .. silence of more than 2 bars ends a phrase */
+#define RFM_MOVE_LOOP_UNDO_MS 1000                      /* the loop keys: key 1 held: Undo / Redo */
+#define RFM_MOVE_LOOP_CLEAR_MS 2000                     /* .. key 2 held: Clear (the RC-505's 2 s) */
 #define RFM_MOVE_SEQ_HOLD_MS 300                        /* a step held this long is a hold (its popup; no tap) */
 #define RFM_MOVE_SEQ_RATES 8                            /* (0.14.0) track rates: 1/32 1/16 1/8 1/4 1/2 1 Bar 2 Bars
                                                          * 4 Bars (Elasticat's), each with a feel */
@@ -1868,7 +1870,6 @@ typedef struct {                                        /* (RAM, looper.c) */
     uint8_t pads_kit;                                   /* (hf_looper_6) the pads played the kit last (else a firmware) */
     uint8_t bank;                                       /* (vertical lanes, 2026-11-28) the scenes in view: 0 1-4, 1 5-8 */
     int8_t scopy;                                       /* .. Copy held + a scene pad: the source scene (-1 none) */
-    uint8_t lvl_lane;                                   /* .. a lane's step held + the volume knob: its lane (lvl 3) */
     /* (2026-11-27, batch 2) the step looper shows what happened as icons (hf_steplooper_12): up to two events, each a
      * lane + 1 and an icon (looper.c TI_*); a lane's keys flash once for Full, a blocked Dub, Too Long (TF_*) */
     uint8_t to_ev[2][2];
@@ -1878,7 +1879,6 @@ typedef struct {                                        /* (RAM, looper.c) */
                                                          * (RFM_MOVE_LOOP_CUT) or refused Too Long: its sign on the key */
     uint32_t pend_take;                                 /* (hf_looper_11) a take's To Looper: the next slot pad loads
                                                          * it (the slots blinking) */
-    uint16_t st_down;                                   /* step keys down */
     int8_t ask[RFM_MOVE_LOOP_LANES];                    /* a launch asked, not in the host's status yet: a scene, 8 a
                                                          * stop, -1 none */
     uint32_t ask_ms[RFM_MOVE_LOOP_LANES];
@@ -1926,10 +1926,17 @@ typedef struct {                                        /* (RAM, looper.c) */
      * hold; a key held while the volume knob was touched or turned does nothing (hf_steplooper_5) */
     uint32_t to_pms[16];                                /* a key's press (ms): its action's quantization from it */
     uint16_t to_used;                                   /* the keys held while the volume knob was used */
-    uint16_t to_held;                                   /* key 4s whose hold (Next) has acted */
+    uint16_t to_held;                                   /* the keys whose hold (1 Undo / Redo, 2 Clear) has acted */
     uint8_t to_nxt;                                     /* Next asked (a bit a lane): to_target is where the pedal
                                                          * records, the lane's loop playing or not, until it does */
     uint8_t to_last[RFM_MOVE_LOOP_LANES];               /* the lane's loop played last (scene + 1): key 4 brings it back */
+    /* (the RC-505 keys, the owner's 2026-11-29) each lane's one Undo / Redo: a slot's other contents, swapped */
+    uint8_t to_us[RFM_MOVE_LOOP_LANES];                 /* .. the slot + 1 (0 none) */
+    uint8_t to_ur[RFM_MOVE_LOOP_LANES];                 /* .. 1 undone: the next hold is Redo */
+    rfm_move_loop_slot_t to_uw[RFM_MOVE_LOOP_LANES];
+    uint8_t to_uq;                                      /* Undo asked during an overdub (a bit a lane): at its answer */
+    uint8_t to_dubw;                                    /* an overdub waiting for the last one's answer: its lane + 1 */
+    uint32_t to_dubw_ms;                                /* .. its press */
     uint16_t act_ago;                                   /* (looper.c act) the press this many ms before the action */
 } rfm_move_loop_t;
 

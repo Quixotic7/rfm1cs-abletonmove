@@ -45,7 +45,7 @@ static rgb_t lane_rgb(int l) { return LANE_RGB[l & (RFM_MOVE_LOOP_LANES - 1)]; }
 #define STOP SCENES                                     /* a lane's next: a stop */
 /* (hf_steplooper_12, _11, _15) the step looper's overlay icons and its keys' flashes (looper.c's step looper) */
 enum { TI_NONE, TI_REC, TI_LOOP, TI_DUBON, TI_DUBOFF, TI_RPL, TI_STOP, TI_PLAY, TI_NEXT, TI_FULL, TI_BLOCK, TI_LONG,
-       TI_CANCEL, TI_NOTHING };
+       TI_CANCEL, TI_NOTHING, TI_UNDO, TI_REDO, TI_CLEAR };
 enum { TF_NONE, TF_FULL, TF_BLOCK, TF_LONG, TF_NOTHING };   /* a lane's keys flash once */
 
 /* ---- the icons (mock_looper_v1.c's, 11 x 11) */
@@ -523,6 +523,8 @@ static void live_reset(rfm_move_t *m)                   /* what was asked or hel
     t->to_nxt = 0;
     memset(t->to_ev, 0, sizeof t->to_ev), memset(t->to_fl, 0, sizeof t->to_fl);
     memset(t->to_last, 0, sizeof t->to_last);
+    memset(t->to_us, 0, sizeof t->to_us), memset(t->to_ur, 0, sizeof t->to_ur);
+    t->to_uq = 0, t->to_dubw = 0;
     t->to_used = 0, t->to_held = 0, t->act_ago = 0;
 }
 /* (hf_looper_10) before a project load or switch: every recording and overdub cancelled at the host (R_CANCEL, Dub off),
@@ -538,9 +540,12 @@ void rfmv_loop_drop_live(rfm_move_t *m)
         if (rec_state(m, s))
             act(m, RFM_MOVE_ACT_LOOP_REC, s, 0, 0, 0, RFM_MOVE_LOOP_R_CANCEL, 0, NULL), t->rs[s] = 0;
     for (l = 0; l < LANES; l++)
-        if (t->to_dub[l])
-            act(m, RFM_MOVE_ACT_LOOP_DUB, t->to_dub[l] - 1, 0, 0, 0, 0, 0, NULL), t->to_dub[l] = 0;
-    t->dubq = 0, t->und_rec = 0;
+        if (t->to_dub[l]) {
+            if (t->to_dubw != l + 1)
+                act(m, RFM_MOVE_ACT_LOOP_DUB, t->to_dub[l] - 1, 0, 0, 0, 0, 0, NULL);
+            t->to_dub[l] = 0;
+        }
+    t->dubq = 0, t->und_rec = 0, t->to_uq = 0, t->to_dubw = 0;
 }
 void rfmv_loop_loaded_project(rfm_move_t *m)
 {
@@ -601,7 +606,7 @@ void rfmv_loop_close(rfm_move_t *m, int restore)
     rfm_move_loop_t *t = LP(m);
     if (!t->on)
         return;
-    t->on = 0, t->kpop = -1, t->copy_src = -1, t->down = 0, t->pend = 0, t->sarm = 0, t->pend_take = 0, t->st_down = 0,
+    t->on = 0, t->kpop = -1, t->copy_src = -1, t->down = 0, t->pend = 0, t->sarm = 0, t->pend_take = 0,
     t->lvl = 0;
     if (t->br)                                          /* (round 2: the browser closed with the view) */
         rfmv_kit_lbr_close(m), t->br = 0;
@@ -636,16 +641,27 @@ static void choose(rfm_move_t *m, int s, int page_follows)
                                                          * page shows it empty) */
     t->cur = (uint8_t)(s & (NSLOT - 1));
     t->bank = (uint8_t)(scene_of(t->cur) / BANK);       /* (vertical lanes: its scenes in view) */
+    if (t->to_target[lane_of(t->cur)] != scene_of(t->cur) + 1)
+        t->to_nxt &= (uint8_t)~(1u << lane_of(t->cur)); /* (another slot of the lane chosen: Next's goes) */
     rfmv_seq_dirty(m);
     touched(m);
+}
+/* (the RC-505 keys) slot s is about to change from was: its lane's Undo (key 1 held) */
+static void lane_keep(rfm_move_t *m, int s, const rfm_move_loop_slot_t *was, int undone)
+{
+    rfm_move_loop_t *t = LP(m);
+    const int l = lane_of(s);
+    t->to_us[l] = (uint8_t)(s + 1), t->to_ur[l] = (uint8_t)(undone != 0), t->to_uw[l] = *was;
 }
 static void undo_keep(rfm_move_t *m, const int *slots, int n, const char *what)
 {
     rfm_move_loop_t *t = LP(m);
     int i;
     t->und = 1, t->und_n = (uint8_t)n;
-    for (i = 0; i < n && i < LANES; i++)
+    for (i = 0; i < n && i < LANES; i++) {
         t->und_s[i] = (uint8_t)slots[i], t->und_slot[i] = t->slot[slots[i]];
+        lane_keep(m, slots[i], &t->slot[slots[i]], 0);
+    }
     snprintf(t->und_what, sizeof t->und_what, "%s", what);
 }
 static void launch(rfm_move_t *m, int s, int now_)
@@ -714,14 +730,6 @@ static void scene_launch(rfm_move_t *m, int sc_, int now_)
     }
     if (!running(m))
         rfmv_seq_start(m);
-    touched(m);
-}
-static void stop_all(rfm_move_t *m, int now_)
-{
-    int l;
-    for (l = 0; l < LANES; l++)
-        if (lane_play(m, l) >= 0 || (lane_next(m, l) >= 0 && lane_next(m, l) != STOP))
-            stop_lane(m, l, now_);
     touched(m);
 }
 static int dbl(const rfm_move_t *m, int slot, int kind)
@@ -845,6 +853,7 @@ static void undo(rfm_move_t *m)
         const int s = t->und_s[i];
         if (rec_state(m, s))
             rec_cancel(m, s);
+        lane_keep(m, s, &t->slot[s], 1);                /* (key 1 held: Redo) */
         t->slot[s] = t->und_slot[i];
         if (has_loop(&t->slot[s]))
             t->slot[s].st = RFM_MOVE_LOOP_LOADING;
@@ -1069,47 +1078,6 @@ static void pad_up(rfm_move_t *m, int p)
             launch(m, s, 0);
             t->act_ago = 0;
         }
-    }
-}
-/* (vertical lanes, as session view's steps under its columns) the odd steps 1, 3, 5, 7 choose lane 1-4 (its loop
- * playing, else its last, else the chosen scene; held + the volume knob: its level), the even ones 2, 4, 6, 8 stop it
- * at the launch time (a double click: now); 9-15 dark and dead; step 16 stops every lane */
-static int lane_held(const rfm_move_t *m)              /* an odd step held: its lane, -1 */
-{
-    int l;
-    for (l = 0; l < LANES; l++)
-        if (m->loop.st_down >> (2 * l) & 1)
-            return l;
-    return -1;
-}
-static void step_down(rfm_move_t *m, int i)
-{
-    rfm_move_loop_t *t = LP(m);
-    rfm_move_seq_t *q = &m->seq;
-    t->st_down |= (uint16_t)(1u << i);
-    if (i == 15) {                                      /* step 16: stop all (at the bar; a double click: now) */
-        const int d = dbl(m, 80, 3);
-        if (q->mods & SEQ_M_DELETE)
-            return;
-        stop_all(m, d);
-        tap_mark(m, 80, 3, d);
-        return;
-    }
-    if (i >= 2 * LANES || (q->mods & SEQ_M_DELETE))
-        return;                                         /* (9-15: dark, dead) */
-    if (i % 2) {                                        /* (an even step: the lane stops) */
-        const int l = i / 2, d = dbl(m, 96 + l, 6);
-        if (lane_play(m, l) >= 0 || lane_next(m, l) >= 0)
-            stop_lane(m, l, d);
-        tap_mark(m, 96 + l, 6, d);
-        touched(m);
-        return;
-    }
-    {                                                   /* (an odd step: the lane chosen) */
-        const int l = i / 2, pl = lane_play(m, l);
-        const int sc_ = pl >= 0 ? pl : t->to_last[l] ? t->to_last[l] - 1 : scene_of(t->cur);
-        choose(m, l * SCENES + sc_, 1);
-        t->bank = (uint8_t)(sc_ / BANK);
     }
 }
 /* ================================================================ the knobs === */
@@ -1475,10 +1443,6 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
         pad_up(m, i);
         return 1;
     }
-    if (ev->type == MR_EV_STEP && !ev->value && i >= 0 && i < 16 && (t->st_down >> i & 1)) {
-        t->st_down &= (uint16_t)~(1u << i);
-        return 1;
-    }
     if (ev->type == MR_EV_TOUCH && !ev->value && i == 8 && t->lvl_touch)
         t->lvl_touch = 0, t->lvl_ms = now(m);
     if (ev->type == MR_EV_TOUCH && !ev->value && i >= 0 && i < 8 && (t->kdown >> i & 1)) {
@@ -1510,17 +1474,8 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
     case MR_EV_STEP:
         if (i < 0 || i >= 16 || !ev->value || q->smenu || (q->mods & (SEQ_M_SHIFT | SEQ_M_COPY)))
             return 0;                                   /* (Shift: the shortcuts) */
-        step_down(m, i);
-        return 1;
+        return 1;                                       /* (the loop keys took them before this: rfmv_loop_to_input) */
     case MR_EV_KNOB:
-        if (i == 8 && lane_held(m) >= 0 && ev->value && !q->smenu) {   /* (vertical lanes) a lane's step held + the
-                                                         * volume knob: its level (as session view's select step) */
-            const int l = lane_held(m);
-            t->lvl_lane = (uint8_t)l;
-            lvl_show(m, 3, 0);
-            level_set(m, KL_LVL0 + l, rfmv_lvl_step(t->lane[l][RFM_MOVE_LOOP_L_LEVEL], ev->value));
-            return 1;
-        }
         if (i == 8 && held_slot(m) >= 0 && ev->value && !q->smenu) {   /* a slot held + the volume knob: its level */
             const int s = held_slot(m);
             t->pend &= ~t->down;                        /* (hf_looper_5: the hold was for its level: nothing launched) */
@@ -1536,11 +1491,6 @@ int rfmv_loop_input(rfm_move_t *m, const mr_event_t *ev)
         knob_turn(m, i, ev->value);
         return 1;
     case MR_EV_TOUCH:
-        if (i == 8 && ev->value && lane_held(m) >= 0 && !q->smenu) {
-            t->lvl_lane = (uint8_t)lane_held(m);
-            lvl_show(m, 3, 1);
-            return 1;
-        }
         if (i == 8 && ev->value && held_slot(m) >= 0 && !q->smenu && has_loop(CSL(m, held_slot(m)))) {
             t->pend &= ~t->down;
             choose(m, held_slot(m), 0);
@@ -1639,6 +1589,7 @@ void rfmv_loop_poll(rfm_move_t *m)
 static void to_say(rfm_move_t *m, int l, const char *what);
 static void to_ic(rfm_move_t *m, int l, int ic_, int kept);
 static void to_flash(rfm_move_t *m, int l, int kind);
+static void to_dub_ans(rfm_move_t *m, int slot, int ok);
 static void peaks_put(rfm_move_loop_slot_t *d, int n, const uint8_t *pk)
 {
     d->npk = (uint8_t)(pk && n > 0 ? (n > RFM_MOVE_LOOP_PEAKS ? RFM_MOVE_LOOP_PEAKS : n) : 0);
@@ -1650,8 +1601,10 @@ int rfm_move_loop_recorded(rfm_move_t *m, int slot, int status, const char *path
 {
     rfm_move_loop_t *t = LP(m);
     char nm[8];
+    int was_dub;
     if (!rfmv_loop_cap(m) || slot < 0 || slot >= NSLOT)
         return 0;
+    was_dub = (int)(t->dubq >> slot & 1);
     t->rs[slot] = 0;
     slot_name(slot, nm, sizeof nm);
     t->tlong[slot] = 0;
@@ -1662,6 +1615,7 @@ int rfm_move_loop_recorded(rfm_move_t *m, int slot, int status, const char *path
             t->und = 1, t->und_n = 1, t->und_s[0] = (uint8_t)slot, t->und_slot[0] = t->und_rec_was;
             snprintf(t->und_what, sizeof t->und_what, "Loop %s", nm);
         }
+        lane_keep(m, slot, d, 0);                       /* (the lane's own Undo: what the slot had) */
         int32_t keep[RFM_MOVE_LOOP_P_N];
         const int dub = (t->dubq >> slot & 1) && has_loop(d);   /* (item 9: an overdub's file: its settings kept) */
         memcpy(keep, d->v, sizeof keep);
@@ -1690,7 +1644,8 @@ int rfm_move_loop_recorded(rfm_move_t *m, int slot, int status, const char *path
             msg(m, "Too Long", nm);
             to_say(m, lane_of(slot), "Too Long"), to_ic(m, lane_of(slot), TI_LONG, 0), to_flash(m, lane_of(slot), TF_LONG);
         }
-    } else
+    } else if (!(was_dub && (!has_loop(&t->slot[slot]) || status == RFM_MOVE_LOOP_NOTHING)))   /* (an overdub with
+                                                         * nothing on it, or whose loop was cleared: nothing to say) */
         msg(m, status == RFM_MOVE_LOOP_TOO_LONG ? "Too Long" : status == RFM_MOVE_LOOP_NOTHING ? "Nothing"
                : t->ld_slot == slot + 1 ? "Not Loaded" : "Not Saved", nm);
     if (status == RFM_MOVE_LOOP_TOO_LONG) {             /* (hf_steplooper_15: a recording or Dub past the limit) */
@@ -1709,6 +1664,8 @@ int rfm_move_loop_recorded(rfm_move_t *m, int slot, int status, const char *path
         t->ld_slot = 0;
     if (t->und_rec == slot + 1)
         t->und_rec = 0;
+    if (was_dub)
+        to_dub_ans(m, slot, status == RFM_MOVE_LOOP_OK);
     touched(m);
     return rfmv_loop_shown(m) || rfmv_smp_shown(m);
 }
@@ -1747,7 +1704,7 @@ int rfm_move_loop_refs(const rfm_move_t *m, const char **out, int cap)
 {
     const rfm_move_loop_t *t = &m->loop;
     int n = 0, s, i, j;
-    const char *c[NSLOT + 2 * LANES];
+    const char *c[NSLOT + 3 * LANES];
     int nc = 0;
     for (s = 0; s < NSLOT; s++)
         c[nc++] = t->slot[s].path;
@@ -1756,6 +1713,9 @@ int rfm_move_loop_refs(const rfm_move_t *m, const char **out, int cap)
             c[nc++] = t->und_slot[i].path;
     if (t->und_rec)
         c[nc++] = t->und_rec_was.path;
+    for (i = 0; i < LANES; i++)
+        if (t->to_us[i])
+            c[nc++] = t->to_uw[i].path;
     for (i = 0; i < nc && n < cap; i++) {
         int seen = 0;
         if (!c[i][0])
@@ -1911,24 +1871,11 @@ void rfmv_loop_leds(const rfm_move_t *m, rgb_t c[L_WHITE0], uint8_t wv[13])
             v = RFMV_WHITE;
         c[L_PAD0 + p] = v;
     }
-    if (!(q->mods & (SEQ_M_SHIFT | SEQ_M_COPY))) {
-        for (i = 0; i < 16; i++) {                      /* (session view's: odd the lane (its colour, chosen white),
-                                                         * even its stop (dim red while it plays), 16 stop all) */
-            const int l = i / 2;
-            rgb_t v = RFMV_OFF;
-            if (i == 15)
-                v = sc(RFMV_RED, 122);
-            else if (i < 2 * LANES && !(i % 2))
-                v = lane_of(t->cur) == l ? RFMV_WHITE : sc(lane_rgb(l), 154);
-            else if (i < 2 * LANES && (lane_play(m, l) >= 0 || (lane_next(m, l) >= 0 && lane_next(m, l) != STOP)))
-                v = sc(RFMV_RED, 122);
-            if (t->st_down >> i & 1)
-                v = RFMV_WHITE;
-            if (cin_beat(m) >= 0)                       /* (round 2) the count-in: a step a beat to go, red */
-                v = i < cin_beat(m) + 1 && i < 8 ? (i == cin_beat(m) ? RFMV_RED : sc(RFMV_RED, 50)) : RFMV_OFF;
-            c[L_STEP0 + i] = v;
-        }
-    }
+    if (!(q->mods & (SEQ_M_SHIFT | SEQ_M_COPY)))        /* (the loop keys: rfmv_loop_to_leds; round 2: the count-in, a
+                                                         * step a beat to go, red) */
+        for (i = 0; i < 16; i++)
+            c[L_STEP0 + i] = cin_beat(m) >= 0 && i < 8 && i <= cin_beat(m) ? (i == cin_beat(m) ? RFMV_RED : sc(RFMV_RED, 50))
+                                                                            : RFMV_OFF;
     for (i = 0; i < 8; i++) {                           /* (hf_cross_5, hf_looper_8: a lane's own knob in the lane's
                                                          * colour: the Record page's Source, Length; the lanes' levels) */
         const int j = knob_job(m, i);
@@ -2619,10 +2566,10 @@ int rfmv_loop_screen(const rfm_move_t *m, mr_canvas_t *cv)
 int rfmv_loop_level_screen(const rfm_move_t *m, mr_canvas_t *cv)
 {
     const rfm_move_loop_t *t = &m->loop;
-    if (!rfmv_loop_cap(m) || !lvl_up(m) || ((t->lvl == 1 || t->lvl == 3) && !rfmv_loop_shown(m)))
+    if (!rfmv_loop_cap(m) || !lvl_up(m) || (t->lvl == 1 && !rfmv_loop_shown(m)))
         return 0;
     mr_gfx_clear(cv, 0);
-    level_screen(m, cv, t->lvl == 2 ? KS_LEVEL : t->lvl == 3 ? KL_LVL0 + (t->lvl_lane & 3) : RFM_MOVE_LOOP_P_LEVEL);
+    level_screen(m, cv, t->lvl == 2 ? KS_LEVEL : RFM_MOVE_LOOP_P_LEVEL);
     return 1;
 }
 int rfmv_loop_timed(const rfm_move_t *m)
@@ -2833,32 +2780,37 @@ int rfmv_loop_tab_timed(const rfm_move_t *m)
     return 0;
 }
 
-/* ================================================================ (round 2, item 9) the step looper === */
-/* The owner's: "a looper mode takeover feature you could enable that takes over the step keys. So I could basically jam
- * inside a firmware and quickly record loops using the step keys", "similar to using a dedicated looper pedal". Steps
- * 1-4, 5-8, 9-12, 13-16 are lanes 1..4, each group in its lane's colour (hf_cross_5: the Track beside the lane's row:
- * orange, blue, yellow, teal; was Okabe-Ito blue, orange, bluish green, reddish purple). In a group: key 1 the pedal (empty or stopped: records at the
- * bar, over the lane's slot (Undo), stopped: the transport with the Count-in; armed: cancelled; recording: it ends at
- * the bar and plays at once; playing: an overdub ends), key 2 Overdub (on / off from the press, one Undo), key 3
- * Replace (records over the playing loop from the next bar), key 4 a tap: play / stop the lane at the launch time (a
- * stopped lane: its loop played last), held: Next (the lane's next empty slot is the pedal's; the old loop stops when
- * the new recording starts). (2026-11-27, the musician's review) Each key's job is decided before it acts (R2): at
- * its release (key 4's Next: at its hold), its quantization from its press (act_ago: a press up to a 16th after a bar
- * line counts for it, the host's grace window). A group key held + the volume knob: the lane's level, and the keys
- * held do nothing. Over every
- * mode and layout but the Looper view (its steps are the scenes) and the menus; Shift + a step (Track 4 held + a step
- * in the FM-1 layout) stays the shortcuts. On / off: Shift + step 4, the cylinder icon (the FM-1 layout: Track 4 held + step 4) or the
- * Record page's knob 6; a full-screen card says it and the keys. The group shows its loop's place: a key a quarter of
- * the loop, the one now bright; recording: the bars as red keys, the one now blinking; overdub: the key now blinking
- * fast; waiting: blinking; a loop stopped: dim; empty: off. */
+/* ================================================================ (round 2, item 9) the loop keys === */
+/* The step looper (the owner's "a looper mode takeover feature you could enable that takes over the step keys",
+ * "similar to using a dedicated looper pedal") and, since 2026-11-29, the Looper view's own steps too (the owner's "in
+ * the looper layout it should also use the same loop step keys setup. The buttons should also work like a boss
+ * RC-505"). Steps 1-4, 5-8, 9-12, 13-16 are lanes 1..4, each group in its lane's colour. A group's keys:
+ *  - 1 Rec / Play / Dub: an empty lane records at the bar (stopped: the transport with the Count-in; armed: cancelled);
+ *    recording: it ends at the bar and plays; playing: an overdub on, then off (the RC-505 mkII's order: record, play,
+ *    overdub; the loop it made plays on); stopped: its loop plays. Next's empty slot (key 1 pulsing red) first. Held
+ *    RFM_MOVE_LOOP_UNDO_MS: the lane's Undo, again Redo (an overdub on, a take: it goes)
+ *  - 2 Stop: at the launch time, pressed again while it waits: now; a take running: it ends at the bar, kept, not
+ *    playing; armed: cancelled. Held RFM_MOVE_LOOP_CLEAR_MS (the group fills red): the lane's loop cleared (Undo), its
+ *    slot the next recording's
+ *  - 3 Replace: records over the lane's loop from the next bar, exactly its bars
+ *  - 4 Next: the lane's next empty slot is key 1's (the old loop stops when the new recording starts)
+ * The lane's loop: the one playing, else (the Looper view) the chosen one, the one played last, its first; in the
+ * Looper view an empty slot chosen in the lane is key 1's as Next's is. (2026-11-27, the musician's review) Each key's
+ * job is decided before it acts (R2): at its release or its hold, its quantization from its press (act_ago: a press up
+ * to a 16th after a bar line counts for it, the host's grace window). A group key held + the volume knob: the lane's
+ * level, and the keys held do nothing. Over every mode and layout (the Looper view always, elsewhere while the step
+ * looper is on) but the menus; Shift + a step (Track 4 held + a step in the FM-1 layout) stays the shortcuts. On / off:
+ * Shift + step 4, the cylinder icon (the FM-1 layout: Track 4 held + step 4) or the Record page's knob 6; a full-screen
+ * card says it and the keys. The group shows its loop's place: a key a quarter of the loop, the one now bright;
+ * recording: the bars as red keys, the one now blinking; overdub: the key now blinking fast; waiting: blinking; a loop
+ * stopped: dim; empty: off. */
 #define TO_CARD_MS 1500
 #define TO_OVL_MS 1200
-static const char *const TO_KEY[4] = { "Rec", "Dub", "Replace", "Play" };   /* (key 4 held: Next) */
 /* (hf_steplooper_8) it steps aside, the steps back where they were, while another layer needs them: the kit slicing
  * (its steps Tap's), States (step 14 New), the sampler's Trim; it takes them back after */
 int rfmv_loop_to_steps(const rfm_move_t *m)
 {
-    return rfmv_loop_cap(m) && m->loop.to_on && !rfmv_loop_active(m) && !m->seq.smenu && !m->seq.projects &&
+    return rfmv_loop_cap(m) && (m->loop.to_on || rfmv_loop_active(m)) && !m->seq.smenu && !m->seq.projects &&
            !(m->kit.sl_on && rfmv_kit_active(m)) && !rfmv_st_on(m) && !rfmv_smp_trim_up(m);
 }
 /* (the page's Help panel) the step looper is what the user is at: its card up (turned on), or a key held or its
@@ -2894,8 +2846,8 @@ static icon_t TI_IC[] = {
       ".##.##.##.#", "...........", "#..#..#..#.", ".##.##.##.#" },   /* DUB on: a plus over waves */
     { "...........", "...........", "...#####...", "...........", "...........", "...........", "#..#..#..#.",
       ".##.##.##.#", "...........", "#..#..#..#.", ".##.##.##.#" },   /* DUB off: a minus over waves */
-    { "...........", "...###.....", "..#####....", "..#####....", "...###.....", "...........", "...###.....",
-      "..#...#....", "..#...#..##", "..#...#.#.#", "...###..##." },   /* REPLACE: a dot over a loop */
+    { "...#####.#.", "..#....###.", ".#....####.", "#...##.....", "#..####...#", "#..####...#", "#...##....#",
+      ".#.......#.", "..#.....#..", "...#####...", "..........." },   /* REPLACE: a loop's arrow round a dot */
     { "...........", "...........", "..#######..", "..#######..", "..#######..", "..#######..", "..#######..",
       "..#######..", "..#######..", "...........", "..........." },   /* STOP */
     { "...........", "..##.......", "..####.....", "..######...", "..########.", "..########.", "..######...",
@@ -2912,6 +2864,12 @@ static icon_t TI_IC[] = {
       "...#...#...", "..#.....#..", ".#.......#.", "..........." },   /* CANCELLED: a cross */
     { "...........", "...........", "...........", "...........", "...........", "#.#.#.#.#.#", "...........",
       "...........", "...........", "...........", "..........." },   /* NOTHING: a dotted line */
+    { "...........", "...#.......", "..##.......", ".########..", "..##.....#.", "...#......#", "..........#",
+      "..........#", ".........#.", "...######..", "..........." },   /* UNDO: an arrow back */
+    { "...........", ".......#...", ".......##..", "..########.", ".#.....##..", "#......#...", "#..........",
+      "#..........", ".#.........", "..######...", "..........." },   /* REDO: an arrow on */
+    { "....###....", ".#########.", "...........", "..#######..", "..#.#.#.#..", "..#.#.#.#..", "..#.#.#.#..",
+      "..#.#.#.#..", "..#.#.#.#..", "..#######..", "..........." },   /* CLEAR: a bin */
 };
 static void to_say(rfm_move_t *m, int l, const char *what)
 {
@@ -2968,14 +2926,43 @@ static int to_slot(const rfm_move_t *m, int l)
 static int to_nslot(const rfm_move_t *m, int l)
 {
     const rfm_move_loop_t *t = &m->loop;
-    const int s = l * SCENES + t->to_target[l] - 1;
-    int j;
-    if (!(t->to_nxt >> l & 1) || !t->to_target[l] || has_loop(CSL(m, s)))
+    int s = l * SCENES + t->to_target[l] - 1, j;
+    if (rfmv_loop_active(m) && lane_of(t->cur) == l && !has_loop(CSL(m, t->cur)))
+        s = t->cur;                                     /* (the Looper view: the empty slot chosen) */
+    else if (!(t->to_nxt >> l & 1) || !t->to_target[l] || has_loop(CSL(m, s)))
         return -1;
     for (j = l * SCENES; j < (l + 1) * SCENES; j++)
         if (rec_state(m, j))
             return -1;
     return s;
+}
+/* the loop a stopped lane plays: the Looper view's chosen one, the one played last, the pedal's, its first; -1 none */
+static int to_loop(const rfm_move_t *m, int l)
+{
+    const rfm_move_loop_t *t = &m->loop;
+    int j;
+    if (rfmv_loop_active(m) && lane_of(t->cur) == l && has_loop(CSL(m, t->cur)))
+        return t->cur;
+    if (t->to_last[l] && has_loop(CSL(m, l * SCENES + t->to_last[l] - 1)))
+        return l * SCENES + t->to_last[l] - 1;
+    if (t->to_target[l] && has_loop(CSL(m, l * SCENES + t->to_target[l] - 1)))
+        return l * SCENES + t->to_target[l] - 1;
+    for (j = l * SCENES; j < (l + 1) * SCENES; j++)
+        if (has_loop(CSL(m, j)))
+            return j;
+    return -1;
+}
+static int lane_live(const rfm_move_t *m, int l)        /* its loop sounds and goes on: key 1 overdubs */
+{
+    return lane_play(m, l) >= 0 && running(m) && lane_next(m, l) != STOP;
+}
+static void to_point(rfm_move_t *m, int s)              /* key 1 of s's lane records into s (Next's) */
+{
+    rfm_move_loop_t *t = LP(m);
+    choose(m, s, 0);
+    t->to_target[lane_of(s)] = (uint8_t)(scene_of(s) + 1);
+    t->to_nxt |= (uint8_t)(1u << lane_of(s));
+    rfmv_seq_dirty(m);
 }
 static void to_go(rfm_move_t *m)                        /* stopped: the transport (with the Count-in) */
 {
@@ -2991,10 +2978,101 @@ static void to_dub_off(rfm_move_t *m, int l)
     rfm_move_loop_t *t = LP(m);
     if (!t->to_dub[l])
         return;
-    act(m, RFM_MOVE_ACT_LOOP_DUB, t->to_dub[l] - 1, 0, 0, 0, 0, 0, NULL);
-    t->dubq |= 1u << (t->to_dub[l] - 1);
+    if (t->to_dubw == l + 1)                            /* (never begun) */
+        t->to_dubw = 0;
+    else {
+        act(m, RFM_MOVE_ACT_LOOP_DUB, t->to_dub[l] - 1, 0, 0, 0, 0, 0, NULL);
+        t->dubq |= 1u << (t->to_dub[l] - 1);
+    }
     t->to_dub[l] = 0;
     to_say(m, l, "Dub off"), to_ic(m, l, TI_DUBOFF, 0);
+}
+static void to_dub_go(rfm_move_t *m, int l)
+{
+    rfm_move_loop_t *t = LP(m);
+    const int s = t->to_dub[l] - 1;
+    act(m, RFM_MOVE_ACT_LOOP_DUB, s, 1, src_res(m, t->lane[l][RFM_MOVE_LOOP_L_SOURCE]), 0, 0, 0, NULL);
+    t->und_rec = (uint8_t)(s + 1), t->und_rec_was = t->slot[s];
+}
+/* the playing loop s of lane l: an overdub on (the host has one at a time: another lane's ends; while the last one's
+ * file is still made, it begins at its answer, from its press as far as the host's ring goes) */
+static void to_dub_on(rfm_move_t *m, int l, int s)
+{
+    rfm_move_loop_t *t = LP(m);
+    int j;
+    if (src_res(m, t->lane[l][RFM_MOVE_LOOP_L_SOURCE]) == RFM_MOVE_LOOP_SRC_LOOPS) {
+        to_say(m, l, "Blocked"), to_ic(m, l, TI_BLOCK, 0);   /* (hf_steplooper_15: the looper layered onto itself
+                                                         * feeds back each pass: blocked, key 1 flashes) */
+        to_flash(m, l, TF_BLOCK);
+        return;
+    }
+    if (t->tlong[s]) {
+        to_say(m, l, "Too Long"), to_ic(m, l, TI_LONG, 0), to_flash(m, l, TF_LONG);
+        return;
+    }
+    for (j = 0; j < LANES; j++)
+        if (j != l)
+            to_dub_off(m, j);
+    t->to_dub[l] = (uint8_t)(s + 1);
+    if (t->dubq)
+        t->to_dubw = (uint8_t)(l + 1), t->to_dubw_ms = now(m) - t->act_ago;
+    else
+        to_dub_go(m, l);
+    to_say(m, l, "Dub on"), to_ic(m, l, TI_DUBON, 0);
+}
+/* the lane's one Undo / Redo: the slot's contents swapped (an overdub's: the loop's settings stay, it plays on) */
+static int lane_undo(rfm_move_t *m, int l)
+{
+    rfm_move_loop_t *t = LP(m);
+    const int s = t->to_us[l] - 1;
+    rfm_move_loop_slot_t w;
+    int i;
+    if (s < 0 || rec_state(m, s))
+        return 0;
+    w = t->to_uw[l];
+    if (has_loop(&w) && has_loop(&t->slot[s]) && w.frames == t->slot[s].frames && w.bars == t->slot[s].bars)
+        memcpy(w.v, t->slot[s].v, sizeof w.v);
+    t->to_uw[l] = t->slot[s];
+    t->slot[s] = w;
+    t->to_ur[l] = (uint8_t)!t->to_ur[l];
+    if (has_loop(&w))
+        t->slot[s].st = RFM_MOVE_LOOP_LOADING;
+    send_slot(m, s);
+    for (i = 0; i < t->und_n && t->und; i++)
+        if (t->und_s[i] == s)
+            t->und = 0;                                 /* (the Undo button's is this one's) */
+    if (has_loop(&w)) {
+        if (t->to_target[l] == scene_of(s) + 1)
+            t->to_nxt &= (uint8_t)~(1u << l);
+    } else {
+        t->ask[l] = lane_play(m, l) == scene_of(s) ? -1 : t->ask[l];
+        to_point(m, s);                                 /* (a take undone: key 1 records there again) */
+    }
+    rfmv_seq_dirty(m);
+    to_say(m, l, t->to_ur[l] ? "Undo" : "Redo"), to_ic(m, l, t->to_ur[l] ? TI_UNDO : TI_REDO, 0);
+    return 1;
+}
+/* an overdub's answer: the Undo asked meanwhile, then the overdub waiting for it */
+static void to_dub_ans(rfm_move_t *m, int slot, int ok)
+{
+    rfm_move_loop_t *t = LP(m);
+    const int l = lane_of(slot);
+    if (t->to_uq >> l & 1) {
+        t->to_uq &= (uint8_t)~(1u << l);
+        if (ok)
+            lane_undo(m, l);
+    }
+    if (t->to_dubw && !t->dubq) {
+        const int wl = t->to_dubw - 1;
+        const uint32_t ago = now(m) - t->to_dubw_ms;
+        t->to_dubw = 0;
+        if (t->to_dub[wl] && lane_live(m, wl) && lane_play(m, wl) == scene_of(t->to_dub[wl] - 1)) {
+            t->act_ago = (uint16_t)(ago > 60000u ? 60000u : ago);
+            to_dub_go(m, wl);
+            t->act_ago = 0;
+        } else
+            t->to_dub[wl] = 0;
+    }
 }
 /* a take into s (bars: 0 the lane's Length; hf_steplooper_10: Replace, the playing loop's) */
 static void to_rec(rfm_move_t *m, int l, int s, int bars)
@@ -3014,135 +3092,173 @@ static void to_rec(rfm_move_t *m, int l, int s, int bars)
     else
         to_ic(m, l, TI_REC, 0);
 }
+static void to_play(rfm_move_t *m, int l, int s)
+{
+    launch(m, s, 0);
+    if (!running(m))
+        rfmv_seq_start(m);
+    to_say(m, l, "Play"), to_ic(m, l, TI_PLAY, 0);
+}
+/* what key 1 would do now (its icon while a key is held) */
+static int to_job1(const rfm_move_t *m, int l)
+{
+    const int s = to_slot(m, l), rs = s >= 0 ? rec_state(m, s) : 0;
+    return to_nslot(m, l) >= 0                             ? TI_REC
+           : rs == RFM_MOVE_LOOP_RS_ARMED                  ? TI_CANCEL
+           : rs                                            ? TI_LOOP
+           : lane_live(m, l)                               ? (m->loop.to_dub[l] ? TI_DUBOFF : TI_DUBON)
+           : lane_play(m, l) >= 0 || to_loop(m, l) >= 0    ? TI_PLAY
+                                                           : TI_REC;
+}
 static void to_key(rfm_move_t *m, int i)
 {
     rfm_move_loop_t *t = LP(m);
     const int l = i / 4, k = i % 4, s = to_slot(m, l), rs = s >= 0 ? rec_state(m, s) : 0;
-    const int plays = lane_play(m, l) >= 0, ns = to_nslot(m, l);
+    const int pl = lane_play(m, l), ns = to_nslot(m, l);
+    int c;
     switch (k) {
-    case 0:                                             /* the pedal */
-        if (ns >= 0) {                                  /* (Next: there, the lane playing or not) */
+    case 0:                                             /* Rec / Play / Dub */
+        if (ns >= 0)                                    /* (Next: there, the lane playing or not) */
             to_rec(m, l, ns, 0);
-            break;
-        }
-        if (s < 0) {                                    /* (hf_steplooper_11) a full lane: nothing; its keys flash */
-            to_say(m, l, "Full"), to_ic(m, l, TI_FULL, 0), to_flash(m, l, TF_FULL);
-            break;
-        }
-        if (rs == RFM_MOVE_LOOP_RS_ARMED)
+        else if (rs == RFM_MOVE_LOOP_RS_ARMED)
             rec_cancel(m, s), to_say(m, l, "Cancelled"), to_ic(m, l, TI_CANCEL, 0);
         else if (rs == RFM_MOVE_LOOP_RS_RECORDING)
             rec_end(m, s), to_say(m, l, "Loop"), to_ic(m, l, TI_LOOP, 0);
         else if (rs)
             break;
-        else if (plays && t->to_dub[l])
-            to_dub_off(m, l);
-        else if (!plays)
-            to_rec(m, l, s, 0);                         /* (empty or stopped: a fresh take there, Undo the old) */
-        else                                            /* (a loop plays and no Next: kept, never silently nothing;
-                                                         * Next, Replace or Dub go on from it) */
-            to_say(m, l, "Playing"), to_ic(m, l, TI_LOOP, 0), to_flash(m, l, TF_NOTHING);
+        else if (lane_live(m, l)) {
+            if (t->to_dub[l])
+                to_dub_off(m, l);
+            else
+                to_dub_on(m, l, l * SCENES + pl);
+        } else if (pl >= 0 && has_loop(CSL(m, l * SCENES + pl)))
+            to_play(m, l, l * SCENES + pl);             /* (the transport stopped, or its stop waiting) */
+        else if ((c = to_loop(m, l)) >= 0)
+            to_play(m, l, c);
+        else if (s >= 0)
+            to_rec(m, l, s, 0);
         break;
-    case 1:                                             /* Overdub */
-        if (t->to_dub[l])
+    case 1:                                             /* Stop */
+        if (rs == RFM_MOVE_LOOP_RS_RECORDING || rs == RFM_MOVE_LOOP_RS_ENDING) {
+            if (rs == RFM_MOVE_LOOP_RS_RECORDING)
+                rec_end(m, s);
+            stop_lane(m, l, 0);                         /* (kept at the bar, not playing) */
+        } else if (rs) {
+            rec_cancel(m, s);
+            if (pl >= 0 || lane_next(m, l) >= 0)
+                stop_lane(m, l, 0);
+        } else if (pl >= 0 || (lane_next(m, l) >= 0 && lane_next(m, l) != STOP)) {
             to_dub_off(m, l);
-        else if (src_res(m, t->lane[l][RFM_MOVE_LOOP_L_SOURCE]) == RFM_MOVE_LOOP_SRC_LOOPS) {
-            to_say(m, l, "Blocked"), to_ic(m, l, TI_BLOCK, 0);   /* (hf_steplooper_15: the looper layered onto
-                                                         * itself feeds back each pass: blocked, key 2 flashes) */
-            to_flash(m, l, TF_BLOCK);
-        } else if (plays && s >= 0 && !rs && t->tlong[s]) {
-            to_say(m, l, "Too Long"), to_ic(m, l, TI_LONG, 0), to_flash(m, l, TF_LONG);
-        } else if (plays && s >= 0 && !rs && has_loop(CSL(m, s))) {
-            act(m, RFM_MOVE_ACT_LOOP_DUB, s, 1, src_res(m, t->lane[l][RFM_MOVE_LOOP_L_SOURCE]), 0, 0, 0, NULL);
-            t->to_dub[l] = (uint8_t)(s + 1);
-            t->und_rec = (uint8_t)(s + 1), t->und_rec_was = t->slot[s];
-            to_say(m, l, "Dub on"), to_ic(m, l, TI_DUBON, 0);
-        } else
+            stop_lane(m, l, lane_next(m, l) == STOP);   /* (again while it waits: now) */
+        } else {
             to_say(m, l, "Nothing"), to_ic(m, l, TI_NOTHING, 0), to_flash(m, l, TF_NOTHING);
-        break;
-    case 2:                                             /* Replace (hf_steplooper_10: exactly the playing loop's bars,
-                                                         * then it ends by itself and plays: its length never changes
-                                                         * by accident) */
-        if (s < 0 || rs == RFM_MOVE_LOOP_RS_ARMED || rs == RFM_MOVE_LOOP_RS_RECORDING)
             break;
-        to_rec(m, l, s, plays && has_loop(CSL(m, s)) ? bars_of_len(CSL(m, s)) : 0);
+        }
+        to_say(m, l, "Stop"), to_ic(m, l, TI_STOP, 0);
+        break;
+    case 2:                                             /* Replace (hf_steplooper_10: exactly the loop's bars, then it
+                                                         * ends by itself and plays: its length never changes by
+                                                         * accident) */
+        if (rs)
+            break;
+        c = pl >= 0 ? l * SCENES + pl : to_loop(m, l);
+        if (c < 0)
+            c = s;
+        if (c < 0)
+            break;
+        to_rec(m, l, c, has_loop(CSL(m, c)) ? bars_of_len(CSL(m, c)) : 0);
         to_say(m, l, "Replace"), to_ic(m, l, TI_RPL, 1);
         break;
-    default:                                            /* (hf_steplooper_3, _4) a tap: play / stop the lane at the
-                                                         * launch time (Next is the hold: to_next) */
-        if (rs == RFM_MOVE_LOOP_RS_ARMED || rs == RFM_MOVE_LOOP_RS_RECORDING) {
-            to_dub_off(m, l);
-            rec_cancel(m, s);
-            if (lane_play(m, l) >= 0 || lane_next(m, l) >= 0)
-                stop_lane(m, l, 0);
-            to_say(m, l, "Stop"), to_ic(m, l, TI_STOP, 0);
-        } else if (rs)
-            break;
-        else if (plays || (lane_next(m, l) >= 0 && lane_next(m, l) != STOP)) {
-            to_dub_off(m, l);
-            stop_lane(m, l, 0);
-            to_say(m, l, "Stop"), to_ic(m, l, TI_STOP, 0);
-        } else {                                        /* (stopped: its loop played last, else the pedal's, else the
-                                                         * lane's first) */
-            int c = t->to_last[l] && has_loop(CSL(m, l * SCENES + t->to_last[l] - 1)) ? l * SCENES + t->to_last[l] - 1
-                    : s >= 0 && has_loop(CSL(m, s))                                    ? s
-                                                                                       : -1;
-            int j;
-            for (j = l * SCENES; c < 0 && j < (l + 1) * SCENES; j++)
-                if (has_loop(CSL(m, j)))
-                    c = j;
-            if (c < 0) {
-                to_say(m, l, "Nothing"), to_ic(m, l, TI_NOTHING, 0), to_flash(m, l, TF_NOTHING);
+    default: {                                          /* Next (again: on from the slot it picked) */
+        const int lp = pl >= 0 || rs ? s : to_loop(m, l), s0 = ns >= 0 ? ns : lp >= 0 ? lp : s >= 0 ? s : l * SCENES;
+        int j;
+        for (j = 1; j <= SCENES; j++) {
+            c = l * SCENES + (scene_of(s0) + j) % SCENES;
+            if (!has_loop(CSL(m, c)) && !rec_state(m, c)) {
+                char w[12];
+                to_point(m, c);
+                snprintf(w, sizeof w, "> %d-%d", l + 1, scene_of(c) + 1);
+                to_say(m, l, w), to_ic(m, l, TI_NEXT, 0);
                 break;
             }
-            launch(m, c, 0);
-            if (!running(m))
-                rfmv_seq_start(m);
-            to_say(m, l, "Play"), to_ic(m, l, TI_PLAY, 0);
         }
+        if (j > SCENES)                                 /* (hf_steplooper_11) a full lane: nothing; its keys flash */
+            to_say(m, l, "Full"), to_ic(m, l, TI_FULL, 0), to_flash(m, l, TF_FULL);
         break;
     }
+    }
     touched(m);
 }
-/* key 4 held (RFM_MOVE_SEQ_HOLD_MS): Next: the lane's next empty slot is the pedal's (the old loop stops when the new
- * recording starts) */
-static void to_next(rfm_move_t *m, int l)
+/* key 1 held: a take goes, an overdub on goes (once its file is made), else the lane's Undo / Redo */
+static void to_hold_undo(rfm_move_t *m, int l)
 {
     rfm_move_loop_t *t = LP(m);
-    const int n0 = to_nslot(m, l), s0 = n0 >= 0 ? n0 : to_slot(m, l), s = s0 >= 0 ? s0 : l * SCENES;   /* (Next again:
-                                                         * on from the slot it picked) */
-    int j;
-    for (j = 1; j <= SCENES; j++) {
-        const int c = l * SCENES + (scene_of(s) + j) % SCENES;
-        if (!has_loop(CSL(m, c)) && !rec_state(m, c)) {
-            char w[12];
-            t->to_target[l] = (uint8_t)(scene_of(c) + 1);
-            t->to_nxt |= (uint8_t)(1u << l);
-            rfmv_seq_dirty(m);
-            snprintf(w, sizeof w, "> %d-%d", l + 1, scene_of(c) + 1);
-            to_say(m, l, w), to_ic(m, l, TI_NEXT, 0);
-            break;
-        }
-    }
-    if (j > SCENES)
-        to_say(m, l, "Full"), to_ic(m, l, TI_FULL, 0), to_flash(m, l, TF_FULL);
+    const int s = to_slot(m, l), rs = s >= 0 ? rec_state(m, s) : 0;
+    const uint32_t lane = 0xFFu << (l * SCENES);
+    if (rs == RFM_MOVE_LOOP_RS_ARMED || rs == RFM_MOVE_LOOP_RS_RECORDING)
+        rec_cancel(m, s), to_say(m, l, "Cancelled"), to_ic(m, l, TI_CANCEL, 0);
+    else if (rs)
+        return;
+    else if (t->to_dub[l] || (t->dubq & lane)) {
+        const int waits = t->to_dubw == l + 1;
+        to_dub_off(m, l);
+        if (!waits || (t->dubq & lane))
+            t->to_uq |= (uint8_t)(1u << l);
+        to_say(m, l, "Undo"), to_ic(m, l, TI_UNDO, 0);
+    } else if (!lane_undo(m, l))
+        to_say(m, l, "Nothing"), to_ic(m, l, TI_NOTHING, 0), to_flash(m, l, TF_NOTHING);
     touched(m);
 }
-/* (hf_steplooper_5) the takeover's timed part: key 4 held long enough is Next (decided then: its release does
- * nothing), unless the volume knob was used meanwhile */
+static int to_clears(const rfm_move_t *m, int l)        /* the slot key 2's hold clears, -1 none */
+{
+    const int s = to_slot(m, l);
+    if (s >= 0 && rec_state(m, s))
+        return s;
+    return lane_play(m, l) >= 0 ? l * SCENES + lane_play(m, l) : to_loop(m, l);
+}
+static void to_hold_clear(rfm_move_t *m, int l)
+{
+    rfm_move_loop_t *t = LP(m);
+    const int c = to_clears(m, l);
+    if (c < 0) {
+        to_say(m, l, "Nothing"), to_ic(m, l, TI_NOTHING, 0), to_flash(m, l, TF_NOTHING);
+        touched(m);
+        return;
+    }
+    if (rec_state(m, c))
+        rec_cancel(m, c);
+    else {
+        if (t->to_dub[l] == c + 1) {                    /* (the host drops it with its loop) */
+            if (t->to_dubw == l + 1)
+                t->to_dubw = 0;
+            t->to_dub[l] = 0;
+        }
+        t->to_uq &= (uint8_t)~(1u << l);
+        slot_delete(m, c);
+        t->msg_ms = 0;                                  /* (the icon says it) */
+        to_point(m, c);
+    }
+    to_say(m, l, "Clear"), to_ic(m, l, TI_CLEAR, 0);
+    touched(m);
+}
+/* (hf_steplooper_5) the keys' timed part: key 1 or 2 held long enough acts then (its release does nothing), unless the
+ * volume knob was used meanwhile */
 static void to_poll(rfm_move_t *m)
 {
     rfm_move_loop_t *t = LP(m);
-    int l;
+    int i;
     if (!t->to_down || !rfmv_loop_to_steps(m))
         return;
-    for (l = 0; l < LANES; l++) {
-        const int i = 4 * l + 3;
+    for (i = 0; i < 16; i++) {
         const uint16_t b = (uint16_t)(1u << i);
-        if ((t->to_down & b) && !((t->to_used | t->to_held) & b) && now(m) - t->to_pms[i] >= RFM_MOVE_SEQ_HOLD_MS) {
-            t->to_held |= b;
-            to_next(m, l);
-        }
+        if (i % 4 > 1 || !(t->to_down & b) || ((t->to_used | t->to_held) & b) ||
+            now(m) - t->to_pms[i] < (i % 4 ? RFM_MOVE_LOOP_CLEAR_MS : RFM_MOVE_LOOP_UNDO_MS))
+            continue;
+        t->to_held |= b;
+        if (i % 4)
+            to_hold_clear(m, i / 4);
+        else
+            to_hold_undo(m, i / 4);
     }
 }
 int rfmv_loop_to_input(rfm_move_t *m, const mr_event_t *ev)
@@ -3171,6 +3287,8 @@ int rfmv_loop_to_input(rfm_move_t *m, const mr_event_t *ev)
     if (ev->type == MR_EV_STEP && ev->value && i >= 0 && i < 16) {
         if ((m->seq.mods & SEQ_M_SHIFT) || m->track_held)
             return 0;                                   /* (the shortcuts) */
+        if (rfmv_loop_active(m) && (m->seq.mods & (SEQ_M_COPY | SEQ_M_DELETE)))
+            return 0;                                   /* (the Looper view's Copy, Delete held: the pads') */
         t->to_down |= (uint16_t)(1u << i);              /* (R2: nothing acts at the press; the key lights white) */
         t->to_used &= (uint16_t)~(1u << i), t->to_held &= (uint16_t)~(1u << i);
         t->to_pms[i] = now(m);
@@ -3198,6 +3316,8 @@ void rfmv_loop_to_leds(const rfm_move_t *m, rgb_t c[L_WHITE0])
     int l, k;
     if (!rfmv_loop_to_steps(m) || (m->seq.mods & SEQ_M_SHIFT) || m->track_held)
         return;                                         /* (Shift, a Track held: the shortcuts' lights) */
+    if (rfmv_loop_active(m) && ((m->seq.mods & SEQ_M_COPY) || cin_beat(m) >= 0))
+        return;                                         /* (the Looper view's count-in) */
     for (l = 0; l < LANES; l++) {
         const rgb_t lc = lane_rgb(l);
         const int s = to_slot(m, l), rs = s >= 0 ? rec_state(m, s) : 0, pl = lane_play(m, l), nx = lane_next(m, l);
@@ -3237,18 +3357,18 @@ void rfmv_loop_to_leds(const rfm_move_t *m, rgb_t c[L_WHITE0])
             for (k = 0; k < 4; k++)
                 v[k] = blink(m, 400) ? lc : sc(lc, 30);
         }
-        if (to_nslot(m, l) >= 0)                        /* (Next: key 1 records there, a slow red pulse) */
+        if (any && to_nslot(m, l) >= 0)                 /* (Next: key 1 records there, a slow red pulse) */
             v[0] = blink(m, 1000) ? sc(RFMV_RED, 140) : sc(RFMV_RED, 30);
         if (s >= 0 && t->tlong[s] && !rs && blink(m, 1000) && !(pl >= 0 && running(m)))
             v[0] = sc(RFMV_RED, 120);                   /* (hf_steplooper_15: its loop past the limit: key 1 pulses) */
-        if (fl != 0xFFFFFFFFu) {                        /* (a flash: Full white, a blocked Dub key 2 red, Too Long
+        if (fl != 0xFFFFFFFFu) {                        /* (a flash: Full white, a blocked Dub key 1 red, Too Long
                                                          * all red twice, Nothing key 1 dim) */
             const int on = fl % 300u < 150u;
             if (t->to_fl[l] == TF_FULL)
                 for (k = 0; k < 4; k++)
                     v[k] = fl < 250u ? RFMV_WHITE : v[k];
             else if (t->to_fl[l] == TF_BLOCK)
-                v[1] = on ? RFMV_RED : sc(RFMV_RED, 30);
+                v[0] = on ? RFMV_RED : sc(RFMV_RED, 30);
             else if (t->to_fl[l] == TF_LONG)
                 for (k = 0; k < 4; k++)
                     v[k] = on ? RFMV_RED : RFMV_OFF;
@@ -3257,6 +3377,11 @@ void rfmv_loop_to_leds(const rfm_move_t *m, rgb_t c[L_WHITE0])
         }
         for (k = 0; k < 4; k++)
             c[L_STEP0 + 4 * l + k] = (t->to_down >> (4 * l + k) & 1) ? RFMV_WHITE : v[k];
+        j = 4 * l + 1;                                  /* (key 2 held: the group fills red, full it clears) */
+        if ((t->to_down >> j & 1) && !((t->to_used | t->to_held) >> j & 1) && to_clears(m, l) >= 0 &&
+            now(m) - t->to_pms[j] >= RFM_MOVE_SEQ_HOLD_MS)
+            for (k = 0; k < 4 && k <= (int)((now(m) - t->to_pms[j]) * 4u / RFM_MOVE_LOOP_CLEAR_MS); k++)
+                c[L_STEP0 + 4 * l + k] = RFMV_RED;
     }
 }
 /* its card on toggle (the keys' jobs in four boxes), then while a group key is held its lane's keys, a change's
@@ -3269,18 +3394,19 @@ int rfmv_loop_to_screen(const rfm_move_t *m, mr_canvas_t *cv)
         return 0;
     if (t->card_ms && now(m) - t->card_ms < TO_CARD_MS) {
         mr_gfx_clear(cv, 0);
-        v2_TC(cv, 64, 0, t->to_on ? "Step Looper On" : "Step Looper Off", v2_tw("Step Looper Off", 2) <= 128 ? 2 : 1, 1);
+        v2_TC(cv, 64, 2, t->to_on ? "Step Looper On" : "Step Looper Off", v2_tw("Step Looper Off", 2) <= 128 ? 2 : 1, 1);
         if (t->to_on)
-            for (k = 0; k < 4; k++) {                   /* (a group, a lane: its four keys' jobs) */
-                static const char *const J[4] = { "1 Rec", "2 Dub", "3 Rpl", "4 Ply" };
-                int j;
-                char n[8];
-                v2_O(cv, k * 32, 18, 31, 46, 1);
-                for (j = 0; j < 4; j++)
-                    v2_T(cv, k * 32 + 2, 20 + j * 9, J[j], 1, 1);
-                snprintf(n, sizeof n, "L%d", k + 1);
-                v2_R(cv, k * 32 + 1, 55, 29, 8, 1);
-                v2_TC(cv, k * 32 + 15, 56, n, 1, 0);
+            for (k = 0; k < 4; k++) {                   /* (a group's four keys: a tap's icons, under a bar a hold's) */
+                static const uint8_t J[4][3] = { { TI_REC, TI_PLAY, TI_UNDO }, { TI_STOP, 0, TI_CLEAR }, { TI_RPL, 0, 0 },
+                                                 { TI_NEXT, 0, 0 } };
+                const int x = k * 32;
+                v2_O(cv, x, 18, 31, 46, 1);
+                if (J[k][1])
+                    ic(cv, TI_IC[J[k][0]], x + 3, 25, 1), ic(cv, TI_IC[J[k][1]], x + 17, 25, 1);
+                else
+                    ic2(cv, TI_IC[J[k][0]], x + 5, 20, 1);
+                if (J[k][2])
+                    v2_R(cv, x + 5, 46, 21, 2, 1), ic(cv, TI_IC[J[k][2]], x + 10, 50, 1);
             }
         else
             v2_TC(cv, 64, 30, "Steps: sequencer", 1, 1);
@@ -3294,13 +3420,28 @@ int rfmv_loop_to_screen(const rfm_move_t *m, mr_canvas_t *cv)
         level_screen(m, cv, KL_LVL0 + t->to_lvl - 1);
         return 1;
     }
-    if (l < LANES) {                                    /* (a key held: the lane's keys) */
-        char w[40];
-        snprintf(w, sizeof w, "L%d %s %s %s %s", l + 1, TO_KEY[0], TO_KEY[1], TO_KEY[2], TO_KEY[3]);
-        v2_R(cv, 0, 0, 128, 11, 0);
-        v2_O(cv, 0, 0, 128, 11, 1);
-        v2_TC(cv, 64, 2, w, 1, 1);
-        return 1;
+    if (l < LANES && !((t->to_held >> (4 * l)) & 15)) { /* (a key held: the lane's keys as icons, its own filled; held
+                                                         * on, keys 1 and 2: the hold's, its bar filling) */
+        char n[4];
+        snprintf(n, sizeof n, "%d", l + 1);
+        v2_R(cv, 0, 0, 128, 16, 0);
+        v2_R(cv, 1, 1, 9, 11, 1);
+        v2_T(cv, 3, 3, n, 1, 0);
+        for (k = 0; k < 4; k++) {
+            const int x = 14 + k * 29, i = 4 * l + k, dn = t->to_down >> i & 1;
+            const uint32_t el = dn ? now(m) - t->to_pms[i] : 0, all = k ? RFM_MOVE_LOOP_CLEAR_MS : RFM_MOVE_LOOP_UNDO_MS;
+            const int hold = dn && k < 2 && el >= RFM_MOVE_SEQ_HOLD_MS && (k ? to_clears(m, l) >= 0 : t->to_us[l] || t->to_dub[l]);
+            const int j = hold ? (k ? TI_CLEAR : t->to_ur[l] && !t->to_dub[l] ? TI_REDO : TI_UNDO)
+                        : k == 0 ? to_job1(m, l) : k == 1 ? TI_STOP : k == 2 ? TI_RPL : TI_NEXT;
+            if (dn && !hold)
+                v2_R(cv, x, 0, 27, 13, 1);
+            else
+                v2_O(cv, x, 0, 27, 13, 1);
+            ic(cv, TI_IC[j], x + 8, 1, !(dn && !hold));
+            if (hold)
+                v2_R(cv, x + 1, 13, (int)(el >= all ? 25 : el * 25u / all), 2, 1);
+        }
+        return 2;
     }
     if (t->to_ms && now(m) - t->to_ms < TO_OVL_MS) {    /* (hf_steplooper_12) what happened, as icons: the lane's number
                                                          * in a box, its icon; a recording its source's sign

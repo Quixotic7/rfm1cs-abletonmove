@@ -5,6 +5,23 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+### The loop keys: the Looper view too, as a Boss RC-505 (2026-11-29, the owner's)
+
+- "In the looper layout it should also use the same loop step keys setup. The buttons should also work like a Boss
+  RC-505": the Looper view's steps are the step looper's four groups of four keys (lanes 1-4), always. Gone there: the
+  lane-select, lane-stop and stop-all steps (a group key held + the volume knob is the lane's level).
+- The keys, in every layout: **1 Rec / Play / Dub** (the RC-505 mkII's order: record, play, overdub on / off; a stopped
+  lane plays its loop, never records over it), held 1 s: the lane's **Undo / Redo**; **2 Stop** (again while it waits:
+  now; a take running is kept, not playing), held 2 s: **Clear** (Undo brings it back); **3 Replace**; **4 Next**. In
+  the Looper view the chosen slot is the lane's: empty, key 1 records there; a loop, key 1 plays it.
+- Undo / Redo is one step a lane (`to_us`, `to_uw`, kept with `rfm_move_loop_refs`: hosts need room for
+  `RFM_MOVE_LOOP_SLOTS + 3 * RFM_MOVE_LOOP_LANES` names). An overdub asked while the last one's file is still made
+  waits for its answer (`to_dubw`; it was refused), another lane's overdub ends first, its settings kept.
+- Hosts: LOOP_LAUNCH down 0 after R_END on the lane recording means the take is kept and does not play; a LOOP_LOAD of
+  a sound as long as the one playing should not stop it.
+- A held key shows its lane's four jobs as icons, whole (hf_steplooper_13: the words were cut), a hold's bar filling;
+  the card is icons too; Replace has its own icon. Tested in move_looper (t_scenes, t_steploop, t_b2_steploop).
+
 ### The step looper: Next while the lane plays (2026-11-29, the owner on the Move)
 
 - "I can't get it to record loops easily or move to the next loop": with the lane's loop playing, **Next** (key 4 held)
