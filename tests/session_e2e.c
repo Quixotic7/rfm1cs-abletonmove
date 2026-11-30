@@ -187,9 +187,12 @@ int main(int argc, char **argv)
 
     /* pings answered for 2.5 s; STATUS keeps it alive */
     pings = S.st.pings;
+    S.st.led_pending = -1;                              /* (only a STATUS sets it. The battery proved one before; the
+                                                         * simulator has no power report, so it is unknown: -1) */
     run(2500, -1);
-    CHECK(S.st.pings >= pings + 2 && S.st.pongs >= 2 && S.st.state == RFM1CS_CONNECTED && S.st.battery >= 0,
-          "pings %u, pongs %u, battery %d: alive", S.st.pings, S.st.pongs, S.st.battery);
+    CHECK(S.st.pings >= pings + 2 && S.st.pongs >= 2 && S.st.state == RFM1CS_CONNECTED && S.st.led_pending >= 0 &&
+              S.st.battery == -1, "pings %u, pongs %u, a STATUS (led_pending %d), battery %d: alive", S.st.pings,
+          S.st.pongs, S.st.led_pending, S.st.battery);
 
     /* the socket cut under it: lost, let go, back in about a second */
     rfm1cs_tcp_close(g_fd);

@@ -5,6 +5,9 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+- **Found by the QA on the Move (2026-11-29):** the battery in Global settings said "0%" until the first power report
+  (the surface sends one with the power button): a STATUS battery of 0 is unknown ("--") now. While another row was
+  edited, the Exit row said "Exit?" (the text only; it never left).
 - **The jog in the Mixer (2026-11-29, the owner's: "turning the jogwheel should change the top knob shortcuts, same as
   pressing the pad shortcuts").** It steps through Level, Pan and Send 1-3, stopping at each end; the pads follow, and
   its name (a send's FX under it) shows for a second.

@@ -442,14 +442,16 @@ static void message(rfm1cs_session_t *s, uint32_t now, int type, const uint8_t *
     case MR_D_STATUS: {
         rfm1cs_status_t *st = &s->st;
         const int led_pending = n >= 26 ? rd16(p + 24) : 0;
+        const int battery = n > 4 && p[4] ? p[4] : -1;  /* (0: no power report from the surface yet. It sends one with the
+                                                         * power button; a Move at 0 % is off) */
         if (n < MR_STATUS_LEN)
             return;
         st->led_pending = led_pending;
-        if (st->battery != p[4] || st->power != p[5] || st->jacks != p[6]) {
-            st->battery = p[4], st->power = p[5], st->jacks = p[6];
+        if (st->battery != battery || st->power != p[5] || st->jacks != p[6]) {
+            st->battery = battery, st->power = p[5], st->jacks = p[6];
             status_changed(s, RFM1CS_CH_BATTERY);
         }
-        if (rfm_move_set_battery(&s->core, p[4], p[5]))   /* (the Global Settings menu shows it) */
+        if (rfm_move_set_battery(&s->core, battery, p[5]))   /* (the Global Settings menu shows it) */
             screen_soon(s, now);
         return;
     }
