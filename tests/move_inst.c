@@ -420,6 +420,27 @@ static void t_browser(void)
 }
 
 /* ================================================================ the layout === */
+/* the held Track's screen is today's (the coordinator's decision 3): the title names the instrument, its layout, the
+ * key, and all 16 tracks: a 6 x 5 block for one that reaches the slot, a 2 x 2 dot for one that does not, the line
+ * under the one selected for it. Read off the screen's own pixels, for each track */
+static void menu_as_now(int slot, const char *name, const char *lay)
+{
+    char key[40], sn[24];
+    int i, x, y;
+    screen();
+    rfmv_tcase(rfm_move_scale_name(M.s.scale), sn, sizeof sn);
+    snprintf(key, sizeof key, "%s %s", rfmv_note_names[M.s.root % 12], sn);
+    CHECK(text_is(0, 0, name, 2, 1) && text_is(0, 17, lay, 2, 1) && text_is(0, 34, key, 2, 1));
+    for (i = 0; i < RFM_MOVE_SEQ_TRACKS; i++) {
+        const int reach = M.seq.fx.ffilt[slot] >> i & 1, sel = M.s.lock[slot] == i;
+        for (y = 53; y < 62; y++)
+            for (x = 0; x < 8; x++) {
+                const int blk = x >= 1 && x <= 6 && y < 58, dot = (x == 3 || x == 4) && (y == 55 || y == 56);
+                const int line = sel && y >= 60 && x >= 1 && x <= 6;
+                CHECKF(px(i * 8 + x, y) == ((reach ? blk : dot) || line), "track %d, x %d y %d", i + 1, x, y);
+            }
+    }
+}
 static void t_layout(void)
 {
     uint8_t w[RFM_MOVE_NLEDS][3];
@@ -443,14 +464,32 @@ static void t_layout(void)
     rfm_move_set_takeover(&M, 0, 0, NULL);
     rest(), hold_track(0);
     shot("6_menu");
-    CHECK(text_is(1, 1, "Track 1", 1, 0) && text_is(127 - tw("Plaits"), 1, "Plaits", 1, 0) &&
-          text_is(21, 24, "Scale", 3, 1) && text_is(64 - tw("Layout") / 2, 54, "Layout", 1, 1));
+    menu_as_now(0, "Plaits", "Scale");
     leds(w);
     CHECK(!lit(w, RFM_MOVE_L_PAD0 + 24) && !lit(w, RFM_MOVE_L_PAD0 + 25));
     for (i = 26; i < 32; i++)
         CHECKF(lit(w, RFM_MOVE_L_PAD0 + i), "pad %d", i);   /* (Scale .. Octave, States, Latch) */
+    for (i = 0; i < 24; i++)
+        CHECKF(lit(w, RFM_MOVE_L_PAD0 + i), "scale pad %d", i);
+    for (i = 0; i < RFM_MOVE_NSTEPS; i++)
+        CHECKF(lit(w, RFM_MOVE_L_STEP0 + i), "track step %d", i);
     hit(24), hit(25);
     CHECK(M.s.mode == RFM_MOVE_MODE_SEQ && rfm_move_slot_layout(&M, 0) == RFM_MOVE_LAY_SCALE);
+    {   /* its steps and scales work as they do for a firmware: both screens, some tracks off it, another selected */
+        static const int F[3] = { 0x8005, 0x0F00, 0xFFFF };
+        const int was = M.s.scale, r = M.s.lock[0];
+        int sp = 0;
+        rfm_move_route_set(&M, F, NULL);
+        step(2, 1), step(2, 0), rest();
+        CHECK(M.s.lock[0] == 2 && r != 2);
+        menu_as_now(0, "Plaits", "Scale");
+        while (rfmv_scale_of_pad(sp) == was || strlen(rfm_move_scale_name(rfmv_scale_of_pad(sp))) > 7)
+            sp++;
+        hit(sp);
+        CHECK(M.s.scale == rfmv_scale_of_pad(sp) && M.s.scale != was);
+        rest();
+        menu_as_now(0, "Plaits", "Scale");
+    }
     hit(28);                                            /* Drum */
     track(0, 0), rest();
     CHECK(rfm_move_slot_layout(&M, 0) == RFM_MOVE_LAY_DRUM && M.s.layout == RFM_MOVE_LAYOUT_DRUM && M.s.slot[0].lay == RFM_MOVE_LAY_FM1);

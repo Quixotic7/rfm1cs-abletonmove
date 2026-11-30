@@ -1748,6 +1748,8 @@ entry is in, `.abbrev` its two letters.
 takeover too, when the host takes the claims away just before); the instrument's is `m->inst.il[]`: the slot's own when
 that is a note layout, else Scale. Across a restart it comes from its track's saved layout. FM-1 and the takeover are
 refused wherever a layout is set; while a project's instrument is on its way its slot is already in its layout.
+The held Track's menu is a firmware's (its screen with the key and the 16 tracks, the scales lit, the steps the tracks);
+only pads 1 and 2 (FM-1, the takeover) are dark, and the title names the instrument.
 
 **Knob pages**: TRIG, its own (`KPG_INST` + p), the banks: no FM-1, no ENGINE. A track's **target** is the slot played
 if the track reaches it and something is there, else the lowest such slot it reaches; a track the kit plays has none.

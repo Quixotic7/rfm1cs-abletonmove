@@ -538,19 +538,6 @@ int rfmv_inst_screen(const rfm_move_t *m, mr_canvas_t *cv)
         v2_R(cv, k * (128 / n), k == pg ? 60 : 62, 128 / n - 2, k == pg ? 4 : 2, 1);
     return 1;
 }
-void rfmv_inst_menu_screen(const rfm_move_t *m, mr_canvas_t *cv, int slot)   /* (the mock-up's 6) */
-{
-    char t[16], nm[32];
-    mr_gfx_clear(cv, 0);
-    snprintf(t, sizeof t, "Track %d", slot + 1);
-    rfmv_fw_slot_name(m, slot, nm, sizeof nm);
-    cutw(nm, 76);
-    title(cv, t, nm);
-    v2_TC(cv, 64, 24, rfmv_lay_name(m, slot, rfmv_slot_lay(m, slot)), 3, 1);
-    v2_TC(cv, 64, 54, "Layout", 1, 1);
-    if (m->latch)
-        v2_ic(cv, V2I_LOCK, 115, 50, 1);
-}
 /* the size a parameter's values are shown at: the same for all of them (the longest decides), so it never changes as
  * the knob turns: 3x up to 7 characters, else 2x (two rows past 10) */
 static int vsize(const rfm_move_fx_param_t *p)
