@@ -5,6 +5,9 @@ Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a su
 
 ## Unreleased
 
+- **Found by the QA on the Move (2026-11-29):** the battery in Global settings said "0%" until the first power report
+  (the surface sends one with the power button): a STATUS battery of 0 is unknown ("--") now. While another row was
+  edited, the Exit row said "Exit?" (the text only; it never left).
 - **Schwung instruments on Tracks 1-3 (2026-11-29, the owner's; README "Instruments").** With the new capability
   `RFM_MOVE_CAP_INST` a slot may hold an instrument (an id that starts "sw-"). The firmware browser has a second list: a
   jog click with nothing selected switches, and it is remembered. An instrument always has a note layout (the firmware's

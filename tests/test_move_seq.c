@@ -597,6 +597,20 @@ static void test_external(void)
         CHECK(rfmv_global_rows(m) == 9);
         jog(m, 9);
         CHECK(m->gl_row == 8 && !m->gl_edit);
+        {                                               /* (2026-11-29, seen on the owner's Move) another row edited:
+                                                         * the Exit row (the last of the four shown) asks nothing */
+            int x, y, lit = 0, edit;
+            jog(m, -1);
+            jog_click(m);
+            edit = m->gl_edit && m->gl_row == 7;
+            rfm_move_screen(m, NULL, out);
+            for (y = 52; y < 63; y++)
+                for (x = 60; x < 123; x++)
+                    lit += px_at(out, x, y);
+            CHECKF(edit && !lit, "Low Octave edited: the Exit row has no Exit? (edit %d, %d px)", edit, lit);
+            jog_click(m), jog(m, 1);
+            CHECK(m->gl_row == 8 && !m->gl_edit);
+        }
         {                                               /* (2026-11-26) the row's words: named, then asked */
             char w[48];
             rfmv_global_words(m, w, sizeof w);

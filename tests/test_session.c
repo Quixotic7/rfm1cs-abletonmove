@@ -249,6 +249,10 @@ static void test_handshake(void)
     m = last(MR_H_PING);
     CHECKF(m && m->len == 12 && m->p[0] == 1, "a PING at 1 s, token 1");
     CHECK(s->core.battery == -1 && s->st.battery == -1);
+    g_changed = 0;
+    status(s, t + 1400, 0);                             /* (2026-11-29, on the owner's Move: Move Remote sends 0 until
+                                                         * the surface's first power report: unknown, never "0%") */
+    CHECKF(s->core.battery == -1 && s->st.battery == -1, "STATUS: battery 0 is unknown (%d, %d)", s->core.battery, s->st.battery);
     status(s, t + 1500, 57);
     CHECKF(s->st.battery == 57 && s->core.battery == 57 && (g_changed & RFM1CS_CH_BATTERY), "STATUS: battery 57");
     g_changed = 0;

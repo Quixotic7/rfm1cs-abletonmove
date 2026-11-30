@@ -4212,7 +4212,8 @@ static void gl_value(const rfm_move_t *m, int r, char *o, int cap, int spoken)
     case GL_LAUNCH: snprintf(o, (size_t)cap, "%s", rfmv_lq_name(m->seq.launch_q)); break;
     case GL_FWPLAY: snprintf(o, (size_t)cap, "%s", m->s.fw_play ? "Both" : "Firmware"); break;
     case GL_OCT: snprintf(o, (size_t)cap, "%s", m->s.low_top ? "Top" : "Bottom"); break;   /* (the FM-1 layout's) */
-    case GL_EXIT: snprintf(o, (size_t)cap, "%s", m->gl_edit ? "Exit?" : ""); break;   /* (a click asks, a second leaves) */
+    case GL_EXIT: snprintf(o, (size_t)cap, "%s", m->gl_edit && m->gl_row == GL_EXIT ? "Exit?" : ""); break;   /* (a click
+                                                         * asks, a second leaves; another row edited: nothing) */
     default: snprintf(o, (size_t)cap, "%s", m->s.pop_half ? "Half" : "Full"); break;
     }
 }
