@@ -3,7 +3,7 @@
 Versions are git tags (`vMAJOR.MINOR.PATCH`); hosts take this repository as a submodule pinned to one.
 `RFM1CS_VERSION` in `include/rfm1cs/move.h` and `rfm_move_version()` name it.
 
-## Unreleased
+## 0.17.0 (2026-11-30): the looper, Schwung instruments, the Mixer's live meters
 
 - **Found by the QA on the Move (2026-11-29):** the battery in Global settings said "0%" until the first power report
   (the surface sends one with the power button): a STATUS battery of 0 is unknown ("--") now. While another row was
